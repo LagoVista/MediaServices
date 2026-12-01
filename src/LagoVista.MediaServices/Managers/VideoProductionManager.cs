@@ -623,6 +623,11 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoProduction>.FromError("Voice ID is required to generate preview audio.");
             }
 
+            var script = HeyGenSpeechScript.Prepare(speech.Script, out var isSsml);
+            if (String.IsNullOrWhiteSpace(script))
+                return InvokeResult<VideoProduction>.FromError("Script contains no usable narration text after sanitization.");
+            var speechInputSha256 = speech.CalculateSpeechInputSha256();
+
             if (flavor == null)
             {
                 production.SetStatus(VideoProductionStatus.GeneratingPreviewAudio);
@@ -632,11 +637,6 @@ namespace LagoVista.MediaServices.Managers
                 await _repo.UpdateVideoProductionAsync(production);
                 await PublishVideoProductionUpdatedAsync(production);
             }
-
-            var script = HeyGenSpeechScript.Prepare(speech.Script, out var isSsml);
-            if (String.IsNullOrWhiteSpace(script))
-                return InvokeResult<VideoProduction>.FromError("Script contains no usable narration text after sanitization.");
-            var speechInputSha256 = speech.CalculateSpeechInputSha256();
 
             var previewResult = await _heyGenVideoService.GenerateSpeechPreviewAsync(new HeyGenSpeechPreviewRequest
             {
