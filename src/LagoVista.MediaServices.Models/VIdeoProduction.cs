@@ -508,7 +508,7 @@ namespace LagoVista.MediaServices.Models
         public string CalculateSpeechInputSha256()
         {
             // Length-prefixed values prevent ambiguity, including multiline scripts.
-            var values = new[] { "speech-v1", Script ?? String.Empty, VoiceId ?? String.Empty,
+            var values = new[] { "speech-v2", Script ?? String.Empty, VoiceId ?? String.Empty,
                 GetSpeechLocale() ?? String.Empty, GetSpeechLanguage() ?? String.Empty,
                 (Settings?.VoiceSpeed ?? 1m).ToString("G29", CultureInfo.InvariantCulture) };
             var content = String.Concat(values.Select(value => $"{value.Length}:{value}"));

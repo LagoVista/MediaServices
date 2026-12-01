@@ -19,7 +19,6 @@ using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -44,7 +43,6 @@ namespace LagoVista.MediaServices.Managers
         private readonly IBillingEventRecorder _billingEventRecorder;
 
         private static readonly HttpClient PreviewAudioHttpClient = new HttpClient();
-        private static readonly Regex HeyGenPauseMarkerRegex = new Regex(@"\[pause\s*=\s*(?<seconds>\d+(?:\.\d+)?)\s*\]", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         private static readonly TimeSpan VimeoStatusPollingInterval = TimeSpan.FromSeconds(20);
         private static readonly TimeSpan VimeoStatusPollingTimeout = TimeSpan.FromMinutes(30);
 
@@ -635,7 +633,9 @@ namespace LagoVista.MediaServices.Managers
                 await PublishVideoProductionUpdatedAsync(production);
             }
 
-            var script = BuildHeyGenScript(speech.Script);
+            var script = HeyGenSpeechScript.Prepare(speech.Script, out var isSsml);
+            if (String.IsNullOrWhiteSpace(script))
+                return InvokeResult<VideoProduction>.FromError("Script contains no usable narration text after sanitization.");
             var speechInputSha256 = speech.CalculateSpeechInputSha256();
 
             var previewResult = await _heyGenVideoService.GenerateSpeechPreviewAsync(new HeyGenSpeechPreviewRequest
@@ -645,7 +645,7 @@ namespace LagoVista.MediaServices.Managers
                 Locale = speech.GetSpeechLocale(),
                 Language = speech.GetSpeechLanguage(),
                 Speed = production.Settings?.VoiceSpeed,
-                InputType = String.Equals(script, speech.Script, StringComparison.Ordinal) ? "text" : "ssml",
+                InputType = isSsml ? "ssml" : "text",
                 ForceRegenerate = true
             });
 
@@ -2067,47 +2067,6 @@ namespace LagoVista.MediaServices.Managers
                 Expressiveness = production.Engine?.Value == VideoProductionEngine.AvatarIV ? ResolveHeyGenExpressiveness(settings.Expressiveness) : null,
                 Engine = new HeyGenEngineSettings { Type = ResolveHeyGenEngine(production.Engine) }
             };
-        }
-
-        private static string BuildHeyGenScript(string script)
-        {
-            if (String.IsNullOrWhiteSpace(script)) return script;
-
-            var matches = HeyGenPauseMarkerRegex.Matches(script);
-            if (matches.Count == 0) return script;
-
-            var result = new StringBuilder("");
-            var sourceIndex = 0;
-            var pauseCount = 0;
-
-            foreach (Match match in matches)
-            {
-                if (!Decimal.TryParse(match.Groups["seconds"].Value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var seconds) || seconds <= 0 || seconds > 10)
-                {
-                    continue;
-                }
-
-                result.Append(EscapeSsmlText(script.Substring(sourceIndex, match.Index - sourceIndex)));
-                result.Append($"<break time=\"{seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}s\"/>");
-                sourceIndex = match.Index + match.Length;
-                pauseCount++;
-            }
-
-            if (pauseCount == 0) return script;
-
-            result.Append(EscapeSsmlText(script.Substring(sourceIndex)));
-      
-            return result.ToString();
-        }
-
-        private static string EscapeSsmlText(string value)
-        {
-            return (value ?? String.Empty)
-                .Replace("&", "&amp;")
-                .Replace("<", "&lt;")
-                .Replace(">", "&gt;")
-                .Replace("\"", "&quot;")
-                .Replace("'", "&apos;");
         }
 
         private static string ResolveHeyGenEngine(EntityHeader<VideoProductionEngine> engine)
