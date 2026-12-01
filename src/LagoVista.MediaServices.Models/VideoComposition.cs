@@ -52,8 +52,8 @@ namespace LagoVista.MediaServices.Models
         [EnumLabel(VideoComposition.ReviewStatus_Approved, MediaServicesResources.Names.VideoCompositionReviewStatus_Approved, typeof(MediaServicesResources))]
         Approved,
 
-        [EnumLabel(VideoComposition.ReviewStatus_NeedsUpdated, MediaServicesResources.Names.VideoCompositionReviewStatus_NeedsUpdated, typeof(MediaServicesResources))]
-        NeedsUpdated,
+        [EnumLabel(VideoComposition.ReviewStatus_NeedsUpdates, MediaServicesResources.Names.VideoCompositionReviewStatus_NeedsUpdates, typeof(MediaServicesResources))]
+        NeedsUpdates,
 
         [EnumLabel(VideoComposition.ReviewStatus_Abandoned, MediaServicesResources.Names.VideoCompositionReviewStatus_Abandoned, typeof(MediaServicesResources))]
         Abandoned
@@ -355,7 +355,7 @@ namespace LagoVista.MediaServices.Models
 
         public const string ReviewStatus_NotReviewed = "not-reviewed";
         public const string ReviewStatus_Approved = "approved";
-        public const string ReviewStatus_NeedsUpdated = "needs-updated";
+        public const string ReviewStatus_NeedsUpdates = "needs-updates";
         public const string ReviewStatus_Abandoned = "abandoned";
 
         public const string BlockRole_None = "none";

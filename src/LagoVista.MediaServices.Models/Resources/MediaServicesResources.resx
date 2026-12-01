@@ -817,8 +817,8 @@
   <data name="VideoCompositionReviewStatus_Approved" xml:space="preserve">
     <value>Approved</value>
   </data>
-  <data name="VideoCompositionReviewStatus_NeedsUpdated" xml:space="preserve">
-    <value>Needs Updated</value>
+  <data name="VideoCompositionReviewStatus_NeedsUpdates" xml:space="preserve">
+    <value>Needs Updates</value>
   </data>
   <data name="VideoCompositionReviewStatus_Abandoned" xml:space="preserve">
     <value>Abandoned</value>

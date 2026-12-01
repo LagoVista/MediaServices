@@ -523,8 +523,8 @@ namespace LagoVista.MediaServices.Models.Resources
         public static string VideoCompositionReviewStatus_Abandoned { get { return GetResourceString("VideoCompositionReviewStatus_Abandoned"); } }
 //Resources:MediaServicesResources:VideoCompositionReviewStatus_Approved
         public static string VideoCompositionReviewStatus_Approved { get { return GetResourceString("VideoCompositionReviewStatus_Approved"); } }
-//Resources:MediaServicesResources:VideoCompositionReviewStatus_NeedsUpdated
-        public static string VideoCompositionReviewStatus_NeedsUpdated { get { return GetResourceString("VideoCompositionReviewStatus_NeedsUpdated"); } }
+//Resources:MediaServicesResources:VideoCompositionReviewStatus_NeedsUpdates
+        public static string VideoCompositionReviewStatus_NeedsUpdates { get { return GetResourceString("VideoCompositionReviewStatus_NeedsUpdates"); } }
 //Resources:MediaServicesResources:VideoCompositionReviewStatus_NotReviewed
         public static string VideoCompositionReviewStatus_NotReviewed { get { return GetResourceString("VideoCompositionReviewStatus_NotReviewed"); } }
 //Resources:MediaServicesResources:VideoCompositionStatus_Assembling
@@ -985,7 +985,7 @@ namespace LagoVista.MediaServices.Models.Resources
             public const string VideoCompositions_Title = "VideoCompositions_Title";
             public const string VideoCompositionReviewStatus_Abandoned = "VideoCompositionReviewStatus_Abandoned";
             public const string VideoCompositionReviewStatus_Approved = "VideoCompositionReviewStatus_Approved";
-            public const string VideoCompositionReviewStatus_NeedsUpdated = "VideoCompositionReviewStatus_NeedsUpdated";
+            public const string VideoCompositionReviewStatus_NeedsUpdates = "VideoCompositionReviewStatus_NeedsUpdates";
             public const string VideoCompositionReviewStatus_NotReviewed = "VideoCompositionReviewStatus_NotReviewed";
             public const string VideoCompositionStatus_Assembling = "VideoCompositionStatus_Assembling";
             public const string VideoCompositionStatus_Cancelled = "VideoCompositionStatus_Cancelled";
