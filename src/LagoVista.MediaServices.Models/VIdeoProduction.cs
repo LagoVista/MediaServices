@@ -549,6 +549,12 @@ namespace LagoVista.MediaServices.Models
             PreviewAudioGeneratedUtc = audio?.GeneratedUtc;
         }
 
+        public bool IsPreviewAudioCurrent =>
+            !String.IsNullOrWhiteSpace(PreviewAudioMediaResource?.Id) &&
+            !String.IsNullOrWhiteSpace(PreviewAudioRevisionId) &&
+            !String.IsNullOrWhiteSpace(PreviewAudioInputSha256) &&
+            PreviewAudioInputSha256 == CalculateSpeechInputSha256();
+
         public bool HasCurrentPreviewAudio(MediaResource resource)
         {
             if (String.IsNullOrWhiteSpace(PreviewAudioRevisionId) ||
