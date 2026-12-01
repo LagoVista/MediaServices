@@ -243,14 +243,14 @@ namespace LagoVista.MediaServices.Services
                 return InvokeResult<HeyGenVideoSubmission>.FromError("HeyGen avatar ID is required.");
             }
 
-            if (String.IsNullOrWhiteSpace(request.Script))
+            if (!String.IsNullOrWhiteSpace(request.AudioAssetId))
             {
-                return InvokeResult<HeyGenVideoSubmission>.FromError("Video script is required.");
+                if (!String.IsNullOrWhiteSpace(request.Script) || !String.IsNullOrWhiteSpace(request.VoiceId) || request.VoiceSettings != null)
+                    return InvokeResult<HeyGenVideoSubmission>.FromError("Audio asset input cannot be combined with script or voice settings.");
             }
-
-            if (String.IsNullOrWhiteSpace(request.VoiceId))
+            else if (String.IsNullOrWhiteSpace(request.Script) || String.IsNullOrWhiteSpace(request.VoiceId))
             {
-                return InvokeResult<HeyGenVideoSubmission>.FromError("HeyGen voice ID is required.");
+                return InvokeResult<HeyGenVideoSubmission>.FromError("A HeyGen audio asset or script and voice ID is required.");
             }
 
             if (String.IsNullOrWhiteSpace(request.Resolution))
@@ -666,7 +666,11 @@ namespace LagoVista.MediaServices.Services
             {
                 VoiceId = request.VoiceId,
                 Text = request.Text,
-                Language = string.IsNullOrWhiteSpace(request.Locale) ? null : request.Locale.Split('-')[0].Split('_')[0].ToLowerInvariant()
+                Language = request.Language ?? (string.IsNullOrWhiteSpace(request.Locale) ? null : request.Locale.Split('-')[0].Split('_')[0].ToLowerInvariant()),
+                Locale = request.Locale,
+                Speed = request.Speed,
+                InputType = request.InputType,
+                ForceRegenerate = request.ForceRegenerate
             };
 
             var requestJson = JsonConvert.SerializeObject(apiRequest, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });

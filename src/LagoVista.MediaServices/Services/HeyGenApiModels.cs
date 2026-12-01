@@ -231,6 +231,10 @@ namespace LagoVista.MediaServices.Services
         public string VoiceId { get; set; }
         public string Text { get; set; }
         public string Locale { get; set; }
+        public string Language { get; set; }
+        public decimal? Speed { get; set; }
+        public string InputType { get; set; }
+        public bool? ForceRegenerate { get; set; }
     }
 
     public sealed class HeyGenSpeechPreviewResult
@@ -314,6 +318,18 @@ namespace LagoVista.MediaServices.Services
 
         [JsonProperty("language")]
         public string Language { get; set; }
+
+        [JsonProperty("locale")]
+        public string Locale { get; set; }
+
+        [JsonProperty("speed")]
+        public decimal? Speed { get; set; }
+
+        [JsonProperty("input_type")]
+        public string InputType { get; set; }
+
+        [JsonProperty("force_regenerate")]
+        public bool? ForceRegenerate { get; set; }
     }
 
     internal sealed class HeyGenSpeechPreviewResponse

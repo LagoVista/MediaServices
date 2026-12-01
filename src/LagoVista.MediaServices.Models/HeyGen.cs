@@ -20,6 +20,9 @@ namespace LagoVista.MediaServices.Models
         [JsonProperty("voice_id")]
         public string VoiceId { get; set; }
 
+        [JsonProperty("audio_asset_id", NullValueHandling = NullValueHandling.Ignore)]
+        public string AudioAssetId { get; set; }
+
         [JsonProperty("title")]
         public string Title { get; set; }
 

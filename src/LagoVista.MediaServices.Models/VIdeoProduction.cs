@@ -180,6 +180,8 @@ namespace LagoVista.MediaServices.Models
         public decimal? ActualVideoGenerationCost { get; set; }
         // Provider charge and cost provenance are independent of internal product pricing.
         public string ProviderRequestId { get; set; }
+        public string PreviewAudioRevisionId { get; set; }
+        public string ProviderAudioAssetId { get; set; }
         public EntityHeader<VideoProductionQuality> QualityAtSubmission { get; set; }
         // True only for renders submitted after durable billing tracking was introduced.
         // Historical runs are backfilled for cost without risking a duplicate invoice.
@@ -328,6 +330,10 @@ namespace LagoVista.MediaServices.Models
 
         public string PreviewAudioScriptSha256 { get; set; }
 
+        public string PreviewAudioRevisionId { get; set; }
+
+        public string PreviewAudioInputSha256 { get; set; }
+
         public string PreviewAudioGeneratedUtc { get; set; }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoProduction_FinalVideoMediaResource, FieldType: FieldTypes.EntityHeaderPicker, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: false)]
@@ -475,6 +481,46 @@ namespace LagoVista.MediaServices.Models
         [FormField(LabelResource: MediaServicesResources.Names.VideoProduction_ErrorMessage, FieldType: FieldTypes.MultiLineText, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: false)]
         public string ErrorMessage { get; set; }
 
+        public string GetSpeechLocale()
+        {
+            return String.IsNullOrWhiteSpace(Locale) ? DefaultLocale : Locale;
+        }
+
+        public string GetSpeechLanguage()
+        {
+            var locale = GetSpeechLocale();
+            var language = String.IsNullOrWhiteSpace(locale) ? LanguageCode : locale;
+            return String.IsNullOrWhiteSpace(language) ? null : language.Split('-', '_')[0].ToLowerInvariant();
+        }
+
+        public string CalculateSpeechInputSha256()
+        {
+            // Length-prefixed values prevent ambiguity, including multiline scripts.
+            var values = new[] { "speech-v1", Script ?? String.Empty, VoiceId ?? String.Empty,
+                GetSpeechLocale() ?? String.Empty, GetSpeechLanguage() ?? String.Empty,
+                (Settings?.VoiceSpeed ?? 1m).ToString("G29", CultureInfo.InvariantCulture) };
+            var content = String.Concat(values.Select(value => $"{value.Length}:{value}"));
+            using var sha256 = SHA256.Create();
+            return BitConverter.ToString(sha256.ComputeHash(Encoding.UTF8.GetBytes(content))).Replace("-", String.Empty).ToLowerInvariant();
+        }
+
+        public bool HasCurrentPreviewAudio(MediaResource resource)
+        {
+            if (String.IsNullOrWhiteSpace(PreviewAudioRevisionId) ||
+                String.IsNullOrWhiteSpace(PreviewAudioInputSha256) ||
+                resource == null || resource.Id != PreviewAudioMediaResource?.Id ||
+                resource.SourceEntityType != nameof(VideoProduction) || resource.SourceEntity?.Id != Id)
+                return false;
+
+            var revision = resource.GetCurrentRevision();
+            return revision != null && revision.Id == PreviewAudioRevisionId &&
+                revision.Status?.Value == MediaResourceStatus.Ready &&
+                !String.IsNullOrWhiteSpace(revision.ContentSha256) &&
+                revision.AudioGenerationReceipt?.Provider == "HeyGen" &&
+                revision.AudioGenerationReceipt.SpeechInputSha256 == PreviewAudioInputSha256 &&
+                PreviewAudioInputSha256 == CalculateSpeechInputSha256();
+        }
+
         public string CalculateCurrentInputSha256()
         {
             var content = String.Join("\n", new[]
@@ -509,6 +555,9 @@ namespace LagoVista.MediaServices.Models
         $"motionPrompt={NormalizeHashValue(Settings?.MotionPrompt)}",
         $"expressiveness={NormalizeHashValue(Settings?.Expressiveness?.Id)}"
     });
+
+            if (!String.IsNullOrWhiteSpace(PreviewAudioRevisionId))
+                content += $"\npreviewAudioRevisionId={PreviewAudioRevisionId}";
 
             using (var sha256 = SHA256.Create())
             {

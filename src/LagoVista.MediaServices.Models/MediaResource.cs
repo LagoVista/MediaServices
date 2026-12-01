@@ -578,6 +578,7 @@ namespace LagoVista.MediaServices.Models
         public string Provider { get; set; }
         public string ProviderRequestId { get; set; }
         public string ScriptSha256 { get; set; }
+        public string SpeechInputSha256 { get; set; }
         public string VoiceId { get; set; }
         public string Locale { get; set; }
         public decimal? VoiceSpeed { get; set; }
@@ -596,6 +597,7 @@ namespace LagoVista.MediaServices.Models
                 Provider = Provider,
                 ProviderRequestId = ProviderRequestId,
                 ScriptSha256 = ScriptSha256,
+                SpeechInputSha256 = SpeechInputSha256,
                 VoiceId = VoiceId,
                 Locale = Locale,
                 VoiceSpeed = VoiceSpeed,

@@ -184,7 +184,7 @@ namespace LagoVista.MediaServices.Managers
                 return await FailAsync(request, patchResult.Errors[0].Message, production: production.ToEntityHeader());
             }
 
-            var submitResult = await _videoProductionManager.SubmitVideoProductionAsync(production.Id, org, user).ConfigureAwait(false);
+            var submitResult = await _videoProductionManager.SubmitVideoProductionAsync(production.Id, org, user, generateAudioIfNeeded: true).ConfigureAwait(false);
             if (!submitResult.Successful)
             {
                 production = await _videoProductionManager.GetVideoProductionAsync(production.Id, org, user).ConfigureAwait(false);
