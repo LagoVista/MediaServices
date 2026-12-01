@@ -204,6 +204,7 @@ namespace LagoVista.MediaServices.Models
             {
                 nameof(Name),
                 nameof(Key),
+                nameof(Category),
                 nameof(IsDefault),
                 nameof(Icon),
                 nameof(Description),

@@ -437,6 +437,8 @@ namespace LagoVista.MediaServices.Models.Resources
         public static string VideoComposition_Help { get { return GetResourceString("VideoComposition_Help"); } }
 //Resources:MediaServicesResources:VideoComposition_OutputMediaResource
         public static string VideoComposition_OutputMediaResource { get { return GetResourceString("VideoComposition_OutputMediaResource"); } }
+//Resources:MediaServicesResources:VideoComposition_ReviewStatus
+        public static string VideoComposition_ReviewStatus { get { return GetResourceString("VideoComposition_ReviewStatus"); } }
 //Resources:MediaServicesResources:VideoComposition_Status
         public static string VideoComposition_Status { get { return GetResourceString("VideoComposition_Status"); } }
 //Resources:MediaServicesResources:VideoComposition_Title
@@ -517,6 +519,14 @@ namespace LagoVista.MediaServices.Models.Resources
         public static string VideoCompositionBlockType_Video { get { return GetResourceString("VideoCompositionBlockType_Video"); } }
 //Resources:MediaServicesResources:VideoCompositions_Title
         public static string VideoCompositions_Title { get { return GetResourceString("VideoCompositions_Title"); } }
+//Resources:MediaServicesResources:VideoCompositionReviewStatus_Abandoned
+        public static string VideoCompositionReviewStatus_Abandoned { get { return GetResourceString("VideoCompositionReviewStatus_Abandoned"); } }
+//Resources:MediaServicesResources:VideoCompositionReviewStatus_Approved
+        public static string VideoCompositionReviewStatus_Approved { get { return GetResourceString("VideoCompositionReviewStatus_Approved"); } }
+//Resources:MediaServicesResources:VideoCompositionReviewStatus_NeedsUpdated
+        public static string VideoCompositionReviewStatus_NeedsUpdated { get { return GetResourceString("VideoCompositionReviewStatus_NeedsUpdated"); } }
+//Resources:MediaServicesResources:VideoCompositionReviewStatus_NotReviewed
+        public static string VideoCompositionReviewStatus_NotReviewed { get { return GetResourceString("VideoCompositionReviewStatus_NotReviewed"); } }
 //Resources:MediaServicesResources:VideoCompositionStatus_Assembling
         public static string VideoCompositionStatus_Assembling { get { return GetResourceString("VideoCompositionStatus_Assembling"); } }
 //Resources:MediaServicesResources:VideoCompositionStatus_Cancelled
@@ -932,6 +942,7 @@ namespace LagoVista.MediaServices.Models.Resources
             public const string VideoComposition_ErrorMessage = "VideoComposition_ErrorMessage";
             public const string VideoComposition_Help = "VideoComposition_Help";
             public const string VideoComposition_OutputMediaResource = "VideoComposition_OutputMediaResource";
+            public const string VideoComposition_ReviewStatus = "VideoComposition_ReviewStatus";
             public const string VideoComposition_Status = "VideoComposition_Status";
             public const string VideoComposition_Title = "VideoComposition_Title";
             public const string VideoCompositionAssemblyStage_Completed = "VideoCompositionAssemblyStage_Completed";
@@ -972,6 +983,10 @@ namespace LagoVista.MediaServices.Models.Resources
             public const string VideoCompositionBlockType_Image = "VideoCompositionBlockType_Image";
             public const string VideoCompositionBlockType_Video = "VideoCompositionBlockType_Video";
             public const string VideoCompositions_Title = "VideoCompositions_Title";
+            public const string VideoCompositionReviewStatus_Abandoned = "VideoCompositionReviewStatus_Abandoned";
+            public const string VideoCompositionReviewStatus_Approved = "VideoCompositionReviewStatus_Approved";
+            public const string VideoCompositionReviewStatus_NeedsUpdated = "VideoCompositionReviewStatus_NeedsUpdated";
+            public const string VideoCompositionReviewStatus_NotReviewed = "VideoCompositionReviewStatus_NotReviewed";
             public const string VideoCompositionStatus_Assembling = "VideoCompositionStatus_Assembling";
             public const string VideoCompositionStatus_Cancelled = "VideoCompositionStatus_Cancelled";
             public const string VideoCompositionStatus_Completed = "VideoCompositionStatus_Completed";

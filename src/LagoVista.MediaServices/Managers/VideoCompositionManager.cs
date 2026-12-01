@@ -106,6 +106,11 @@ namespace LagoVista.MediaServices.Managers
                 composition.SetStatus(VideoCompositionStatus.Draft);
             }
 
+            if (composition.ReviewStatus == null)
+            {
+                composition.ReviewStatus = EntityHeader<VideoCompositionReviewStatus>.Create(VideoCompositionReviewStatus.NotReviewed);
+            }
+
             if (String.IsNullOrWhiteSpace(composition.DefaultLocale))
             {
                 composition.DefaultLocale = VideoComposition.DefaultLocaleCode;

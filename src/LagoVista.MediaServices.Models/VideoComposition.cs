@@ -44,6 +44,21 @@ namespace LagoVista.MediaServices.Models
         Cancelled
     }
 
+    public enum VideoCompositionReviewStatus
+    {
+        [EnumLabel(VideoComposition.ReviewStatus_NotReviewed, MediaServicesResources.Names.VideoCompositionReviewStatus_NotReviewed, typeof(MediaServicesResources))]
+        NotReviewed,
+
+        [EnumLabel(VideoComposition.ReviewStatus_Approved, MediaServicesResources.Names.VideoCompositionReviewStatus_Approved, typeof(MediaServicesResources))]
+        Approved,
+
+        [EnumLabel(VideoComposition.ReviewStatus_NeedsUpdated, MediaServicesResources.Names.VideoCompositionReviewStatus_NeedsUpdated, typeof(MediaServicesResources))]
+        NeedsUpdated,
+
+        [EnumLabel(VideoComposition.ReviewStatus_Abandoned, MediaServicesResources.Names.VideoCompositionReviewStatus_Abandoned, typeof(MediaServicesResources))]
+        Abandoned
+    }
+
     public enum VideoCompositionBlockType
     {
         [EnumLabel(VideoComposition.BlockType_Image, MediaServicesResources.Names.VideoCompositionBlockType_Image, typeof(MediaServicesResources))]
@@ -338,6 +353,11 @@ namespace LagoVista.MediaServices.Models
         public const string Status_Failed = "failed";
         public const string Status_Cancelled = "cancelled";
 
+        public const string ReviewStatus_NotReviewed = "not-reviewed";
+        public const string ReviewStatus_Approved = "approved";
+        public const string ReviewStatus_NeedsUpdated = "needs-updated";
+        public const string ReviewStatus_Abandoned = "abandoned";
+
         public const string BlockRole_None = "none";
         public const string BlockRole_Intro = "intro";
         public const string BlockRole_Content = "content";
@@ -379,6 +399,9 @@ namespace LagoVista.MediaServices.Models
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoComposition_Status, FieldType: FieldTypes.Picker, EnumType: typeof(VideoCompositionStatus), ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: false)]
         public EntityHeader<VideoCompositionStatus> Status { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.VideoComposition_ReviewStatus, FieldType: FieldTypes.Picker, EnumType: typeof(VideoCompositionReviewStatus), ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
+        public EntityHeader<VideoCompositionReviewStatus> ReviewStatus { get; set; } = EntityHeader<VideoCompositionReviewStatus>.Create(VideoCompositionReviewStatus.NotReviewed);
 
         public string DefaultLocale { get; set; }
 
@@ -636,6 +659,7 @@ namespace LagoVista.MediaServices.Models
             return new List<string>()
             {
                 nameof(Status),
+                nameof(ReviewStatus),
                 nameof(OutputMediaResource),
                 nameof(ErrorMessage)
             };
@@ -713,6 +737,7 @@ namespace LagoVista.MediaServices.Models
             var summary = new VideoCompositionSummary
             {
                 Status = Status,
+                ReviewStatus = ReviewStatus ?? EntityHeader<VideoCompositionReviewStatus>.Create(VideoCompositionReviewStatus.NotReviewed),
                 OutputMediaResource = OutputMediaResource,
                 BlockCount = Blocks?.Count ?? 0,
                 TotalDurationSeconds = CalculateKnownDurationSeconds(),
@@ -1156,6 +1181,8 @@ namespace LagoVista.MediaServices.Models
     public class VideoCompositionSummary : SummaryData
     {
         public EntityHeader<VideoCompositionStatus> Status { get; set; }
+
+        public EntityHeader<VideoCompositionReviewStatus> ReviewStatus { get; set; } = EntityHeader<VideoCompositionReviewStatus>.Create(VideoCompositionReviewStatus.NotReviewed);
 
         public EntityHeader OutputMediaResource { get; set; }
 

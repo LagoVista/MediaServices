@@ -808,6 +808,21 @@
   <data name="VideoComposition_Description" xml:space="preserve">
     <value>Defines an ordered set of image and video media resources, labels, transitions, assembly progress, and the resulting output media resource.</value>
   </data>
+  <data name="VideoComposition_ReviewStatus" xml:space="preserve">
+    <value>Review Status</value>
+  </data>
+  <data name="VideoCompositionReviewStatus_NotReviewed" xml:space="preserve">
+    <value>Not Reviewed</value>
+  </data>
+  <data name="VideoCompositionReviewStatus_Approved" xml:space="preserve">
+    <value>Approved</value>
+  </data>
+  <data name="VideoCompositionReviewStatus_NeedsUpdated" xml:space="preserve">
+    <value>Needs Updated</value>
+  </data>
+  <data name="VideoCompositionReviewStatus_Abandoned" xml:space="preserve">
+    <value>Abandoned</value>
+  </data>
   <data name="VideoComposition_Status" xml:space="preserve">
     <value>Status</value>
   </data>
