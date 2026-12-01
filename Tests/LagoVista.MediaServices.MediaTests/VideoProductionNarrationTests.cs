@@ -65,6 +65,33 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void LocaleAudioKeepsIndependentResourcesAndRestoresOriginal()
+        {
+            var production = new VideoProduction { Script = "Hello", VoiceId = "voice", Locale = "en-US" };
+            production.PreviewAudioMediaResource = EntityHeader.Create("english", "English");
+            production.PreviewAudioRevisionId = "english-revision";
+            production.PreviewAudioInputSha256 = production.CalculateSpeechInputSha256();
+            production.RememberCurrentLocaleAudio();
+
+            production.Locale = "fr-FR";
+            production.SelectLocaleAudio();
+            Assert.IsNull(production.PreviewAudioMediaResource);
+            production.Script = "Bonjour";
+            production.PreviewAudioMediaResource = EntityHeader.Create("french", "French");
+            production.PreviewAudioRevisionId = "french-revision";
+            production.PreviewAudioInputSha256 = production.CalculateSpeechInputSha256();
+            production.RememberCurrentLocaleAudio();
+
+            production.Locale = "en-US";
+            production.Script = "Hello";
+            production.SelectLocaleAudio();
+            Assert.AreEqual("english", production.PreviewAudioMediaResource.Id);
+            Assert.AreEqual("english-revision", production.PreviewAudioRevisionId);
+            Assert.AreEqual(production.CalculateSpeechInputSha256(), production.PreviewAudioInputSha256);
+            Assert.AreEqual(2, production.LocaleAudio.Count);
+        }
+
+        [TestMethod]
         public void RenderRequestUsesOnlyTheAudioAsset()
         {
             var method = typeof(VideoProductionManager).GetMethod("BuildHeyGenRequest", BindingFlags.NonPublic | BindingFlags.Static);
