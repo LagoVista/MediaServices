@@ -163,14 +163,12 @@ namespace LagoVista.MediaServices.Models
         CompositedBackground
     }
 
-    public sealed class VideoProductionLocaleAudio
+    public sealed class VideoProductionFlavor
     {
         public string Locale { get; set; }
-        public EntityHeader MediaResource { get; set; }
-        public string RevisionId { get; set; }
-        public string InputSha256 { get; set; }
-        public string ScriptSha256 { get; set; }
-        public string GeneratedUtc { get; set; }
+        public string Script { get; set; }
+        public EntityHeader Audio { get; set; }
+        public EntityHeader Video { get; set; }
     }
 
     public sealed class VideoProductionRun
@@ -346,7 +344,7 @@ namespace LagoVista.MediaServices.Models
 
         public string PreviewAudioInputSha256 { get; set; }
 
-        public List<VideoProductionLocaleAudio> LocaleAudio { get; set; } = new List<VideoProductionLocaleAudio>();
+        public List<VideoProductionFlavor> SecondaryProductions { get; set; } = new List<VideoProductionFlavor>();
 
         public string PreviewAudioGeneratedUtc { get; set; }
 
@@ -516,37 +514,6 @@ namespace LagoVista.MediaServices.Models
             var content = String.Concat(values.Select(value => $"{value.Length}:{value}"));
             using var sha256 = SHA256.Create();
             return BitConverter.ToString(sha256.ComputeHash(Encoding.UTF8.GetBytes(content))).Replace("-", String.Empty).ToLowerInvariant();
-        }
-
-        public void RememberCurrentLocaleAudio()
-        {
-            if (String.IsNullOrWhiteSpace(GetSpeechLocale()) ||
-                String.IsNullOrWhiteSpace(PreviewAudioMediaResource?.Id) ||
-                String.IsNullOrWhiteSpace(PreviewAudioRevisionId) ||
-                PreviewAudioInputSha256 != CalculateSpeechInputSha256())
-                return;
-
-            LocaleAudio = LocaleAudio ?? new List<VideoProductionLocaleAudio>();
-            LocaleAudio.RemoveAll(audio => String.Equals(audio.Locale, GetSpeechLocale(), StringComparison.OrdinalIgnoreCase));
-            LocaleAudio.Add(new VideoProductionLocaleAudio
-            {
-                Locale = GetSpeechLocale(),
-                MediaResource = PreviewAudioMediaResource,
-                RevisionId = PreviewAudioRevisionId,
-                InputSha256 = PreviewAudioInputSha256,
-                ScriptSha256 = PreviewAudioScriptSha256,
-                GeneratedUtc = PreviewAudioGeneratedUtc
-            });
-        }
-
-        public void SelectLocaleAudio()
-        {
-            var audio = LocaleAudio?.FirstOrDefault(item => String.Equals(item.Locale, GetSpeechLocale(), StringComparison.OrdinalIgnoreCase));
-            PreviewAudioMediaResource = audio?.MediaResource;
-            PreviewAudioRevisionId = audio?.RevisionId;
-            PreviewAudioInputSha256 = audio?.InputSha256;
-            PreviewAudioScriptSha256 = audio?.ScriptSha256;
-            PreviewAudioGeneratedUtc = audio?.GeneratedUtc;
         }
 
         public bool IsPreviewAudioCurrent =>

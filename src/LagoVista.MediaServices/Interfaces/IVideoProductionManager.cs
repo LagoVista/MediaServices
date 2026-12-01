@@ -20,6 +20,7 @@ namespace LagoVista.MediaServices.Interfaces
         Task<ListResponse<VideoProductionSummary>> GetVideoProductionsForOrgAsync(EntityHeader org, EntityHeader user, ListRequest listRequest);
         Task<InvokeResult<VideoProduction>> EstimateVideoProductionCostAsync(string id, EntityHeader org, EntityHeader user);
         Task<InvokeResult<VideoProduction>> GeneratePreviewAudioAsync(string id, EntityHeader org, EntityHeader user);
+        Task<InvokeResult<VideoProduction>> GenerateSecondaryPreviewAudioAsync(string id, string locale, EntityHeader org, EntityHeader user);
         Task<InvokeResult<VideoProduction>> SubmitVideoProductionAsync(string id, EntityHeader org, EntityHeader user, bool generateAudioIfNeeded = false);
         Task<InvokeResult<VideoProduction>> RefreshVideoProductionStatusAsync(string id, EntityHeader org, EntityHeader user);
         Task<InvokeResult<VideoProduction>> ReconcileVideoProductionCostsAsync(string id, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default);

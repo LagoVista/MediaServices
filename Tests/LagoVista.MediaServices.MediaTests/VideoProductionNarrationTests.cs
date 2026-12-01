@@ -65,30 +65,25 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
-        public void LocaleAudioKeepsIndependentResourcesAndRestoresOriginal()
+        public void SecondaryProductionsDoNotChangePrimaryNarration()
         {
             var production = new VideoProduction { Script = "Hello", VoiceId = "voice", Locale = "en-US" };
             production.PreviewAudioMediaResource = EntityHeader.Create("english", "English");
-            production.PreviewAudioRevisionId = "english-revision";
-            production.PreviewAudioInputSha256 = production.CalculateSpeechInputSha256();
-            production.RememberCurrentLocaleAudio();
-
-            production.Locale = "fr-FR";
-            production.SelectLocaleAudio();
-            Assert.IsNull(production.PreviewAudioMediaResource);
-            production.Script = "Bonjour";
-            production.PreviewAudioMediaResource = EntityHeader.Create("french", "French");
-            production.PreviewAudioRevisionId = "french-revision";
-            production.PreviewAudioInputSha256 = production.CalculateSpeechInputSha256();
-            production.RememberCurrentLocaleAudio();
-
-            production.Locale = "en-US";
-            production.Script = "Hello";
-            production.SelectLocaleAudio();
+            var primaryHash = production.CalculateSpeechInputSha256();
+            var videoHash = production.CalculateCurrentInputSha256();
+            production.SecondaryProductions.Add(new VideoProductionFlavor
+            {
+                Locale = "fr-FR", Script = "Bonjour",
+                Audio = EntityHeader.Create("french-audio", "French Audio"),
+                Video = EntityHeader.Create("french-video", "French Video")
+            });
+            Assert.AreEqual(primaryHash, production.CalculateSpeechInputSha256());
+            Assert.AreEqual(videoHash, production.CalculateCurrentInputSha256());
             Assert.AreEqual("english", production.PreviewAudioMediaResource.Id);
-            Assert.AreEqual("english-revision", production.PreviewAudioRevisionId);
-            Assert.AreEqual(production.CalculateSpeechInputSha256(), production.PreviewAudioInputSha256);
-            Assert.AreEqual(2, production.LocaleAudio.Count);
+            var restored = JsonConvert.DeserializeObject<VideoProduction>(JsonConvert.SerializeObject(production));
+            Assert.AreEqual("Bonjour", restored.SecondaryProductions[0].Script);
+            Assert.AreEqual("french-audio", restored.SecondaryProductions[0].Audio.Id);
+            Assert.AreEqual("french-video", restored.SecondaryProductions[0].Video.Id);
         }
 
         [TestMethod]

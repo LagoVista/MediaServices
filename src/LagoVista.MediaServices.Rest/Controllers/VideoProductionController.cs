@@ -96,6 +96,13 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _manager.GeneratePreviewAudioAsync(id, OrgEntityHeader, UserEntityHeader);
         }
 
+        [Authorize]
+        [HttpPost("/api/media/videoproduction/{id}/secondary/{locale}/preview/audio")]
+        public Task<InvokeResult<VideoProduction>> GenerateSecondaryPreviewAudioAsync(string id, string locale)
+        {
+            return _manager.GenerateSecondaryPreviewAudioAsync(id, locale, OrgEntityHeader, UserEntityHeader);
+        }
+
         [HttpPost("/api/media/videoproduction/{id}/submit")]
         public Task<InvokeResult<VideoProduction>> SubmitVideoProductionAsync(string id)
         {
