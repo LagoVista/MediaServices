@@ -31,13 +31,13 @@ namespace LagoVista.MediaServices.MediaTests
         [TestMethod]
         public void OnlyCurrentGeneratedAudioRevisionIsReusable()
         {
-            var production = new VideoProduction { Id = "production", Script = "Hello", VoiceId = "voice" };
-            production.PreviewAudioMediaResource = EntityHeader.Create("audio", "Audio");
+            var production = new VideoProduction { Id = "11111111111111111111111111111111", Script = "Hello", VoiceId = "voice" };
+            production.PreviewAudioMediaResource = EntityHeader.Create("22222222222222222222222222222222", "Audio");
             production.PreviewAudioRevisionId = "revision";
             production.PreviewAudioInputSha256 = production.CalculateSpeechInputSha256();
             var resource = new MediaResource
             {
-                Id = "audio",
+                Id = "22222222222222222222222222222222",
                 SourceEntityType = nameof(VideoProduction),
                 SourceEntity = EntityHeader.Create(production.Id, "Production"),
                 CurrentRevision = "revision",

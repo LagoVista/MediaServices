@@ -13,6 +13,7 @@ namespace LagoVista.MediaServices.MediaTests
         [DataRow("One. [pause=1.25] Two.", "One.  <break time=\"1.25s\"/>  Two.")]
         [DataRow("Ready? Yes! Go.", "Ready? <break time=\"0.5s\"/>  Yes! <break time=\"0.5s\"/>  Go.")]
         [DataRow("Wait... Okay.", "Wait... Okay.")]
+        [DataRow("A. Smith is ready.", "A. Smith is ready.")]
         public void InsertsOnlyExpectedPauses(string source, string expected)
         {
             var prepared = HeyGenSpeechScript.Prepare(source, out var ssml);
@@ -31,9 +32,9 @@ namespace LagoVista.MediaServices.MediaTests
         [TestMethod]
         public void EscapesLiteralMarkupOnlyWhenUsingSsml()
         {
-            var result = HeyGenSpeechScript.Prepare("A & B. <tag> Next.", out var ssml);
+            var result = HeyGenSpeechScript.Prepare("A & B are connected. <tag> Next.", out var ssml);
             Assert.IsTrue(ssml);
-            Assert.AreEqual("A &amp; B. <break time=\"0.5s\"/>  &lt;tag&gt; Next.", result);
+            Assert.AreEqual("A &amp; B are connected. <break time=\"0.5s\"/>  &lt;tag&gt; Next.", result);
             Assert.AreEqual("A & B", HeyGenSpeechScript.Prepare("A &amp; B", out ssml));
             Assert.IsFalse(ssml);
         }
