@@ -14,3 +14,6 @@ Acceptance: root/nested/empty queries, paging and cross-org authorization tests;
 - Angular MediaService.loadMediaChildren(libraryId, parentFolderId = null, pageIndex = 1, pageSize = 100) returns Promise<Core.ListResponse<Media.MediaResourceSummary>> using the existing generated model namespace, not handwritten replacement interfaces. Shared NPM library exact-commit build succeeded 12.93s (execution 86b5d968fd2c47c3b1207def65137618) against current stable contracts; this does not prove the new fields are present in generated contracts.
 - Final MediaTests 119/119, 26.71s (a270377684e240ecae92007c6298756c).
 - Not published or deployed. Regeneration via standard API contract generator must follow coordinated release of subscription authorization (M007) and MediaServices. Do not hand-edit generated TypeScript. Generated consumer compile against the new contract remains open; existing ui-media-tools unchanged.
+
+## Post-implementation review
+See [Session 1 closeout](SESSION-001-CLOSEOUT.md) for required corrections and remaining release/runtime acceptance gates. Original evidence above is retained.

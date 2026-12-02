@@ -38,3 +38,6 @@ A polished, theme-native, desktop-style shared media workspace for people and Tr
 - [ui-styles](https://github.com/softwarelogistics/ui-styles) and [ui-tokens](https://github.com/softwarelogistics/ui-tokens) — design authority.
 
 Every task is pending until evidence is recorded. Capture source commit, build/test outcome, duration, failures and actionable diagnostics; no automatic publication or deployment assumed by this plan. Preserve existing functionality and use the standard package/build workflow.
+
+## Session 1 closeout
+See [SESSION-001-CLOSEOUT.md](SESSION-001-CLOSEOUT.md) for the post-implementation review findings and required closeout gates. Session 1 remains open until the corrections and release/runtime evidence are recorded. M000 can proceed independently.
