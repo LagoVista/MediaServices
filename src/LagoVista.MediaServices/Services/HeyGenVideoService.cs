@@ -659,29 +659,49 @@ namespace LagoVista.MediaServices.Services
                 return InvokeResult<HeyGenSpeechPreviewResult>.FromError("HeyGen API key has not been configured.");
             }
 
-            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "v3/voices/speech");
-            httpRequest.Headers.Add("x-api-key", _settings.HeyGenApiKey);
-
+            var language = String.IsNullOrWhiteSpace(request.Language) ? request.Locale : request.Language;
             var apiRequest = new HeyGenSpeechPreviewApiRequest
             {
                 VoiceId = request.VoiceId,
                 Text = request.Text,
-                Language = request.Language ?? (string.IsNullOrWhiteSpace(request.Locale) ? null : request.Locale.Split('-')[0].Split('_')[0].ToLowerInvariant()),
-                Locale = request.Locale,
+                Language = String.IsNullOrWhiteSpace(language) ? null : language.Trim().Split('-', '_')[0].ToLowerInvariant(),
+                Locale = String.IsNullOrWhiteSpace(request.Locale) ? null : request.Locale,
                 Speed = request.Speed,
                 InputType = request.InputType,
                 ForceRegenerate = request.ForceRegenerate
             };
 
-            var requestJson = JsonConvert.SerializeObject(apiRequest, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
-            httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
-
-            using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-            var responseContent = await response.Content.ReadAsStringAsync();
-
-            if (!response.IsSuccessStatusCode)
+            async Task<(int Status, bool Successful, string Content)> SendSpeechAsync()
             {
-                return InvokeResult<HeyGenSpeechPreviewResult>.FromError($"HeyGen speech preview request failed with status {(int)response.StatusCode}: {responseContent}");
+                using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "v3/voices/speech");
+                httpRequest.Headers.Add("x-api-key", _settings.HeyGenApiKey);
+                var requestJson = JsonConvert.SerializeObject(apiRequest, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
+                httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
+
+                using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+                return ((int)response.StatusCode, response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            }
+
+            var response = await SendSpeechAsync();
+            string initialError = null;
+            if (response.Status == 400 && !String.IsNullOrWhiteSpace(apiRequest.Locale) &&
+                IsElevenLabsLocaleRejection(response.Content))
+            {
+                // The selected voice's saved engine rejected the request before synthesis.
+                // Correct only this explicit validation failure; never retry ambiguous failures.
+                initialError = response.Content;
+                _adminLogger.Trace($"{this.Tag()} HeyGen rejected locale selection for the ElevenLabs voice; submitting once with base language only.");
+                apiRequest.Locale = null;
+                response = await SendSpeechAsync();
+            }
+
+            var responseContent = response.Content;
+            if (!response.Successful)
+            {
+                var error = $"HeyGen speech preview request failed with status {response.Status}: {responseContent}";
+                if (initialError != null)
+                    error = $"Initial HeyGen locale rejection (400): {initialError}. Corrected request: {error}";
+                return InvokeResult<HeyGenSpeechPreviewResult>.FromError(error);
             }
 
             var previewResponse = JsonConvert.DeserializeObject<HeyGenSpeechPreviewResponse>(responseContent);
@@ -699,6 +719,20 @@ namespace LagoVista.MediaServices.Services
                 EstimatedCost = durationSeconds.HasValue ? Math.Round(durationSeconds.Value * 0.000667m, 4) : (decimal?)null,
                 Currency = "USD"
             });
+        }
+
+        private static bool IsElevenLabsLocaleRejection(string content)
+        {
+            try
+            {
+                var error = JObject.Parse(content)["error"];
+                return String.Equals((string)error?["code"], "invalid_parameter", StringComparison.OrdinalIgnoreCase) &&
+                    ((string)error?["message"])?.StartsWith("ElevenLabs speech does not support locale selection", StringComparison.OrdinalIgnoreCase) == true;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
         }
 
         private static readonly TimeSpan WebhookTimestampTolerance = TimeSpan.FromMinutes(5);
