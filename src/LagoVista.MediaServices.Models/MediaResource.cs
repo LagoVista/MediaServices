@@ -414,6 +414,8 @@ namespace LagoVista.MediaServices.Models
                 ThumbnailUrl = ThumbnailUrl,
                 MediaLibrary = MediaLibrary,
                 ParentFolder = ParentFolder,
+                IsFolder = IsFolder,
+                CanExpand = IsFolder,
                 DurationSeconds = DurationSeconds,
                 ExternalUrl = ExternalUrl,
                 Link = ExternalUrl,
@@ -565,6 +567,9 @@ namespace LagoVista.MediaServices.Models
     public class MediaResourceSummary : SummaryData
     {
         public string ResourceType { get; set; }
+        public bool IsFolder { get; set; }
+        // A folder may be expanded on demand, including an empty folder.
+        public bool CanExpand { get; set; }
         public string MimeType { get; set; }
         public long? ContentSize { get; set; }
         public bool IsFileUpload { get; set; }

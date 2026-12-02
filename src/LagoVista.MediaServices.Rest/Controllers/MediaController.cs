@@ -212,6 +212,17 @@ namespace LagoVista.MediaServices.Rest.Controllers
         }
 
         /// <summary>
+        /// List immediate children of a media library folder. Omit parentFolderId for the library root.
+        /// </summary>
+        [McpEndpoint("media-resources-list-children", Description = "List paged immediate children of a media library folder, or the library root.", FamilyId = "media")]
+        [Authorize]
+        [HttpGet("/api/media/library/{libraryid}/children")]
+        public Task<ListResponse<MediaResourceSummary>> GetImmediateChildrenAsync(string libraryid, [FromQuery] string parentFolderId = null)
+        {
+            return _mediaServicesManager.GetImmediateChildrenAsync(libraryid, parentFolderId, GetListRequestFromHeader(), OrgEntityHeader, UserEntityHeader);
+        }
+
+        /// <summary>
         /// Media Resources - Get resources for librarys.
         /// </summary>
         /// <returns></returns>

@@ -115,6 +115,35 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public async Task ChildrenQueryFiltersAtStorageAndNeverReturnsDescendants()
+        {
+            var (repo, storage, records) = CreateRepo();
+            var root = Folder("root");
+            var child = Folder("child", root.ToEntityHeader());
+            var second = Folder("second", root.ToEntityHeader());
+            var grandchild = Folder("grandchild", child.ToEntityHeader());
+            var foreign = Folder("foreign", root.ToEntityHeader());
+            foreign.OwnerOrganization = EntityHeader.Create("other", "Other");
+            var otherLibrary = Folder("otherlibrary", root.ToEntityHeader());
+            otherLibrary.MediaLibrary = EntityHeader.Create("other", "Other");
+            var all = new[] { root, child, second, grandchild, foreign, otherLibrary };
+            storage.Setup(s => s.QuerySummaryAsync("MediaResource", It.IsAny<Expression<Func<MediaResource, bool>>>(),
+                    It.IsAny<Expression<Func<MediaResource, string>>>(), It.IsAny<ListRequest>(), It.IsAny<bool>()))
+                .ReturnsAsync((string entityType, Expression<Func<MediaResource, bool>> query, Expression<Func<MediaResource, string>> sort, ListRequest request, bool descending) =>
+                    ListResponse<MediaResource>.Create(request, all.Where(query.Compile()).OrderBy(sort.Compile())
+                        .Skip((request.PageIndex - 1) * request.PageSize).Take(request.PageSize)));
+            var roots = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, null, ListRequest.Create(1, 10));
+            CollectionAssert.AreEqual(new[] { root.Id }, roots.Model.Select(item => item.Id).ToArray());
+            var children = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, root.Id, ListRequest.Create(1, 1));
+            CollectionAssert.AreEqual(new[] { child.Id }, children.Model.Select(item => item.Id).ToArray());
+            Assert.IsTrue(children.Model.Single().CanExpand);
+            var pageTwo = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, root.Id, ListRequest.Create(2, 1));
+            CollectionAssert.AreEqual(new[] { second.Id }, pageTwo.Model.Select(item => item.Id).ToArray());
+            var empty = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, grandchild.Id, ListRequest.Create(1, 10));
+            Assert.IsFalse(empty.Model.Any());
+        }
+
+        [TestMethod]
         public async Task NonemptyFolderCannotBeDeletedIncludingDraftChildren()
         {
             var (repo, storage, records) = CreateRepo();

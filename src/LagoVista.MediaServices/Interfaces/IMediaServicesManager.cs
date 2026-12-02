@@ -47,6 +47,7 @@ namespace LagoVista.MediaServices.Interfaces
         Task<InvokeResult<MediaGalleryPage>> GetMediaGalleryPageAsync(string libraryId, int pageIndex, EntityHeader org, EntityHeader user);
         Task<InvokeResult> DeleteMediaResourceAsync(string id, EntityHeader org, EntityHeader user);
         Task<ListResponse<MediaResourceSummary>> GetMediaResourceSummariesAsync(string libraryId, string orgId, ListRequest listRequest, EntityHeader user);
+        Task<ListResponse<MediaResourceSummary>> GetImmediateChildrenAsync(string libraryId, string parentFolderId, ListRequest listRequest, EntityHeader org, EntityHeader user);
         Task<ListResponse<MediaResourceSummary>> GetMediaResourceSummariesAsync(ListRequest listRequest, EntityHeader org, EntityHeader user);
         Task<InvokeResult<MediaResource>> ResizeImageAsync(string id, string fileName, int width, int height, string fileType, EntityHeader org, EntityHeader user);
         Task<ListResponse<MediaResourceSummary>> GetResourcesForMediaTypeKeyLibrary(string mediaTypeKey, string orgId, ListRequest listRequest, EntityHeader user);

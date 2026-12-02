@@ -731,6 +731,44 @@ namespace LagoVista.MediaServices.Managers
             return results;
         }
 
+        public async Task<ListResponse<MediaResourceSummary>> GetImmediateChildrenAsync(string libraryId, string parentFolderId, ListRequest listRequest, EntityHeader org, EntityHeader user)
+        {
+            await AuthorizeOrgAccessAsync(user, org.Id, typeof(MediaResource));
+            if (String.IsNullOrWhiteSpace(libraryId))
+                return ListResponse<MediaResourceSummary>.FromError("A media library ID is required.");
+
+            var library = await _libraryRepo.GetMediaLibraryAsync(libraryId);
+            if (library == null || library.OwnerOrganization?.Id != org.Id)
+                throw new NotAuthorizedException("The selected media library does not belong to the active organization.");
+            await AuthorizeAsync(library, AuthorizeActions.Read, user, org);
+
+            parentFolderId = String.IsNullOrWhiteSpace(parentFolderId) ? null : parentFolderId;
+            if (parentFolderId != null)
+            {
+                var parent = await _mediaRepo.TryGetMediaResourceRecordAsync(parentFolderId);
+                if (parent == null || parent.IsDeleted == true || !parent.IsFolder ||
+                    parent.OwnerOrganization?.Id != org.Id || parent.MediaLibrary?.Id != libraryId)
+                    return ListResponse<MediaResourceSummary>.FromError("The parent must be an existing folder in the selected media library.");
+                await AuthorizeAsync(parent, AuthorizeActions.Read, user, org);
+            }
+
+            listRequest = listRequest ?? ListRequest.Create(1, 100);
+            listRequest.PageSize = listRequest.PageSize <= 0 || listRequest.PageSize == ListRequest.MaxPageSize
+                ? 100 : Math.Min(listRequest.PageSize, 200);
+            listRequest.PageIndex = Math.Max(1, listRequest.PageIndex);
+            if (listRequest.PageIndex > Int32.MaxValue / listRequest.PageSize)
+                return ListResponse<MediaResourceSummary>.FromError("The requested page is outside the supported range.");
+            listRequest.ShowDeleted = false;
+            listRequest.OrderBy = null;
+            listRequest.OrderByDesc = null;
+
+            var results = await _mediaRepo.GetImmediateChildrenAsync(org.Id, libraryId, parentFolderId, listRequest);
+            if (results.Successful)
+                foreach (var summary in results.Model)
+                    GenerateDownloadLink(summary);
+            return results;
+        }
+
         public async Task<ListResponse<MediaResourceSummary>> GetMediaResourceSummariesAsync(ListRequest listRequest, EntityHeader org, EntityHeader user)
         {
             await AuthorizeOrgAccessAsync(user, org, typeof(MediaResource));

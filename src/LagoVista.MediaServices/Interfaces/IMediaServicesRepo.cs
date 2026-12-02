@@ -24,6 +24,7 @@ namespace LagoVista.MediaServices.Interfaces
         Task AddMediaResourceRecordAsync(MediaResource resource);
         Task<ListResponse<MediaResourceSummary>> GetResourcesAsync(string orgId, ListRequest listRequest);
         Task<ListResponse<MediaResourceSummary>> GetResourcesForLibraryAsync(string orgId, string libraryId, ListRequest listRequest);
+        Task<ListResponse<MediaResourceSummary>> GetImmediateChildrenAsync(string orgId, string libraryId, string parentFolderId, ListRequest listRequest);
         Task<ListResponse<MediaResourceSummary>> GetResourcesForMediaTypeKeyLibrary(string orgId, string mediaTypeKey, ListRequest listRequest);
         Task UpdateMediaResourceRecordAsync(MediaResource updated);
 
