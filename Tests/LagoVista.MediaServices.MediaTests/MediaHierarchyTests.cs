@@ -103,7 +103,7 @@ namespace LagoVista.MediaServices.MediaTests
             records[parent.Id] = parent;
             storage.Setup(s => s.CreateDocumentAsync(It.IsAny<MediaResource>()))
                 .ReturnsAsync((MediaResource item) => { persisted = true; return new OperationResponse<MediaResource>(item); });
-            publisher.Setup(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, Library.Id,
+            publisher.Setup(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, $"media-library:{Org.Id}:{Library.Id}",
                     MediaResourceChangedNotification.MessageText, It.IsAny<MediaResourceChangedNotification>(), NotificationVerbosity.Normal))
                 .Callback<Targets, Channels, string, string, MediaResourceChangedNotification, NotificationVerbosity>((t, c, id, msg, change, v) =>
                 {
@@ -112,12 +112,12 @@ namespace LagoVista.MediaServices.MediaTests
                     Assert.AreEqual(parent.Id.ToString(), change.ParentFolderId);
                 }).Returns(Task.CompletedTask);
             await repo.AddMediaResourceRecordAsync(child);
-            publisher.Verify(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, Library.Id,
+            publisher.Verify(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, $"media-library:{Org.Id}:{Library.Id}",
                     MediaResourceChangedNotification.MessageText, It.IsAny<MediaResourceChangedNotification>(), NotificationVerbosity.Normal), Times.Once);
             storage.Setup(s => s.CreateDocumentAsync(It.IsAny<MediaResource>()))
                 .ThrowsAsync(new InvalidOperationException("storage unavailable"));
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(Folder("other", parent.ToEntityHeader())));
-            publisher.Verify(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, Library.Id,
+            publisher.Verify(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, $"media-library:{Org.Id}:{Library.Id}",
                     MediaResourceChangedNotification.MessageText, It.IsAny<MediaResourceChangedNotification>(), NotificationVerbosity.Normal), Times.Once);
         }
 

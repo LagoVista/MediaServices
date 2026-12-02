@@ -172,7 +172,7 @@ namespace LagoVista.MediaServices.CloudRepos
             {
                 try
                 {
-                    await _notificationPublisher.PublishAsync(Targets.WebSocket, Channels.Entity, libraryId,
+                    await _notificationPublisher.PublishAsync(Targets.WebSocket, Channels.Entity, $"media-library:{change.OrganizationId}:{libraryId}",
                         MediaResourceChangedNotification.MessageText, change);
                 }
                 catch (Exception ex)
