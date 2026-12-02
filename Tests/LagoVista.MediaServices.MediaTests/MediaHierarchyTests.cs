@@ -2,6 +2,9 @@ using LagoVista.CloudStorage;
 using LagoVista.CloudStorage.DocumentDB;
 using LagoVista.CloudStorage.Interfaces;
 using LagoVista.Core.Interfaces;
+using LagoVista.Core.Exceptions;
+using LagoVista.MediaServices.Interfaces;
+using LagoVista.MediaServices.Managers;
 using LagoVista.Core.Models;
 using LagoVista.Core.Models.UIMetaData;
 using LagoVista.Core.Validation;
@@ -189,6 +192,88 @@ namespace LagoVista.MediaServices.MediaTests
             }
             var children = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, null, ListRequest.Create(1, 10));
             Assert.IsTrue(children.Model.Single().IsFolder);
+        }
+
+        [DataTestMethod]
+        [DataRow(true, false, false)]
+        [DataRow(false, true, false)]
+        [DataRow(true, true, true)]
+        public async Task OrganizationalEditsPreserveIdentityAndAuthorizedMetadata(bool rename, bool move, bool publish)
+        {
+            var parent = Folder("parent");
+            var original = Folder("photo");
+            original.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Picture);
+            original.IsFileUpload = true;
+            original.FileName = "original.png";
+            original.MimeType = "image/png";
+            original.StorageReferenceName = "original.png";
+            original.OriginalUrl = "https://example.com/source.png";
+            original.ThumbnailStorageReferenceName = "thumb.png";
+            original.ThumbnailUrl = "https://example.com/thumb.png";
+            original.ContentSha256 = "original-hash";
+            original.ContentSize = 42;
+            original.History.Add(new MediaResourceHistory { StorageReferenceName = original.StorageReferenceName });
+            original.CurrentRevision = original.History[0].Id;
+            var edited = Folder("photo", move ? parent.ToEntityHeader() : null);
+            edited.ResourceType = original.ResourceType;
+            edited.Name = rename ? "Renamed" : original.Name;
+            edited.Key = "changed";
+            edited.Description = "Editable description";
+            edited.IsPublic = publish;
+            edited.StorageReferenceName = "wrong.png";
+            edited.PublicPromotedBy = EntityHeader.Create("forged", "Forged");
+            var repo = new Mock<IMediaServicesRepo>();
+            repo.Setup(r => r.GetMediaResourceRecordAsync(original.Id)).ReturnsAsync(original);
+            repo.Setup(r => r.TryGetMediaResourceRecordAsync(parent.Id)).ReturnsAsync(parent);
+            var libraries = new Mock<IMediaLibraryRepo>();
+            libraries.Setup(r => r.GetMediaLibraryAsync(Library.Id)).ReturnsAsync(new MediaLibrary
+            {
+                Id = Library.Id.PadRight(32, '0').ToUpperInvariant(), Name = Library.Text,
+                OwnerOrganization = Org, Key = "library"
+            });
+            // Use the canonical persisted library identity.
+            var library = await libraries.Object.GetMediaLibraryAsync(Library.Id);
+            original.MediaLibrary = edited.MediaLibrary = parent.MediaLibrary = library.ToEntityHeader();
+            libraries.Setup(r => r.GetMediaLibraryAsync(library.Id)).ReturnsAsync(library);
+            var security = new Mock<ISecurity>();
+            var manager = new MediaServicesManager(repo.Object, Mock.Of<ICategoryManager>(), libraries.Object,
+                Mock.Of<ITextToSpeechService>(), Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), security.Object);
+            var user = original.LastUpdatedBy;
+            var result = await manager.UpdateMediaResourceRecordAsync(edited, Org, user);
+            Assert.IsTrue(result.Successful, result.ErrorMessage);
+            Assert.AreEqual(original.Id.ToString(), edited.Id.ToString());
+            Assert.AreEqual(original.Key.ToString(), edited.Key.ToString());
+            Assert.AreEqual(original.StorageReferenceName, edited.StorageReferenceName);
+            Assert.AreEqual(original.OriginalUrl, edited.OriginalUrl);
+            Assert.AreEqual(original.ThumbnailUrl, edited.ThumbnailUrl);
+            Assert.AreEqual(original.DownloadPath, edited.DownloadPath);
+            Assert.AreEqual(original.CurrentRevision, edited.CurrentRevision);
+            Assert.AreSame(original.History, edited.History);
+            Assert.AreEqual(original.ContentSha256, edited.ContentSha256);
+            Assert.AreEqual("Editable description", edited.Description);
+            Assert.AreEqual(publish, edited.IsPublic);
+            Assert.AreEqual(publish ? user.Id : null, edited.PublicPromotedBy?.Id);
+            Assert.AreEqual(move ? parent.Id.ToString() : null, edited.ParentFolder?.Id);
+            repo.Verify(r => r.UpdateMediaResourceRecordAsync(edited), Times.Once);
+        }
+
+        [TestMethod]
+        public async Task UnauthorizedVisibilityChangeCannotPersist()
+        {
+            var original = Folder("private");
+            var edited = Folder("private");
+            edited.Name = "Renamed";
+            edited.IsPublic = true;
+            var foreign = EntityHeader.Create("foreign", "Foreign");
+            var repo = new Mock<IMediaServicesRepo>();
+            repo.Setup(r => r.GetMediaResourceRecordAsync(original.Id)).ReturnsAsync(original);
+            var security = new Mock<ISecurity>();
+            security.Setup(r => r.AuthorizeAsync(It.IsAny<IOwnedEntity>(), AuthorizeResult.AuthorizeActions.Update,
+                It.IsAny<EntityHeader>(), foreign, It.IsAny<string>())).ThrowsAsync(new NotAuthorizedException("Denied"));
+            var manager = new MediaServicesManager(repo.Object, Mock.Of<ICategoryManager>(), Mock.Of<IMediaLibraryRepo>(),
+                Mock.Of<ITextToSpeechService>(), Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), security.Object);
+            await Assert.ThrowsExactlyAsync<NotAuthorizedException>(() => manager.UpdateMediaResourceRecordAsync(edited, foreign, original.LastUpdatedBy));
+            repo.Verify(r => r.UpdateMediaResourceRecordAsync(It.IsAny<MediaResource>()), Times.Never);
         }
 
         [TestMethod]
