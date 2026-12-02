@@ -725,9 +725,11 @@ namespace LagoVista.MediaServices.Services
         {
             try
             {
-                var error = JObject.Parse(content)["error"];
-                return String.Equals((string)error?["code"], "invalid_parameter", StringComparison.OrdinalIgnoreCase) &&
-                    ((string)error?["message"])?.StartsWith("ElevenLabs speech does not support locale selection", StringComparison.OrdinalIgnoreCase) == true;
+                var error = JObject.Parse(content)["error"] as JObject;
+                return error?["code"] is JValue code && code.Type == JTokenType.String &&
+                    String.Equals((string)code, "invalid_parameter", StringComparison.OrdinalIgnoreCase) &&
+                    error["message"] is JValue message && message.Type == JTokenType.String &&
+                    ((string)message).StartsWith("ElevenLabs speech does not support locale selection", StringComparison.OrdinalIgnoreCase);
             }
             catch (JsonException)
             {
