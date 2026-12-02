@@ -5,6 +5,8 @@
 using LagoVista.CloudStorage.DocumentDB;
 using LagoVista.CloudStorage.Interfaces;
 using LagoVista.Core;
+using LagoVista.Core.Interfaces;
+using System.Linq;
 using LagoVista.Core.Models.UIMetaData;
 using LagoVista.Core.PlatformSupport;
 using LagoVista.Core.Validation;
@@ -22,10 +24,12 @@ namespace LagoVista.MediaServices.CloudRepos
     {
         private readonly ILogger _logger;
         private readonly ICloudFileStorageClient _fileStorage;
+        private readonly ICacheProvider _cacheProvider;
 
         public MediaServicesRepo(ICloudFileStorageClient fileStorage, IDocumentCloudCachedServices services) : base(services)
         {
             _logger = services.AdminLogger;
+            _cacheProvider = services.CacheProvider ?? throw new ArgumentNullException(nameof(services.CacheProvider));
             _fileStorage = fileStorage ?? throw new ArgumentNullException(nameof(fileStorage));
         }
 
@@ -39,7 +43,116 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public Task AddMediaResourceRecordAsync(MediaResource resource)
         {
-            return this.CreateDocumentAsync(resource);
+            return WithHierarchyLockAsync(resource.OwnerOrganization?.Id, async () =>
+            {
+                await ValidateHierarchyAsync(resource, null);
+                await CreateDocumentAsync(resource);
+            });
+        }
+
+        // Serialize hierarchy checks and writes across hosts, including callers that write
+        // through the repository directly. Use the existing token-owned cache lock.
+        private async Task WithHierarchyLockAsync(string orgId, Func<Task> action)
+        {
+            if (String.IsNullOrWhiteSpace(orgId))
+                throw new InvalidOperationException("A media resource organization is required.");
+
+            var key = $"media-resource:hierarchy:{orgId}".ToLowerInvariant();
+            var token = Guid.NewGuid().ToString("N");
+            var acquired = false;
+            try
+            {
+                for (var attempt = 0; attempt < 20 && !acquired; attempt++)
+                {
+                    acquired = await _cacheProvider.AttemptAcquireLockAsync(key, token, TimeSpan.FromMinutes(5));
+                    if (!acquired) await Task.Delay(100);
+                }
+
+                if (!acquired)
+                    throw new InvalidOperationException("The media library is being modified. Retry the operation.");
+
+                await action();
+            }
+            catch (Exception ex)
+            {
+                _logger.AddCustomEvent(LogLevel.Error, "MediaResourceHierarchyWrite", ex.Message, orgId.ToKVP("organizationId"));
+                throw;
+            }
+            finally
+            {
+                if (acquired)
+                {
+                    try { await _cacheProvider.ReleaseLockAsync(key, token); }
+                    catch (Exception ex)
+                    {
+                        _logger.AddCustomEvent(LogLevel.Error, "MediaResourceHierarchyLockRelease", ex.Message, orgId.ToKVP("organizationId"));
+                    }
+                }
+            }
+        }
+
+        private async Task ValidateHierarchyAsync(MediaResource resource, MediaResource previous)
+        {
+            if (previous != null)
+            {
+                if (previous.OwnerOrganization?.Id != resource.OwnerOrganization?.Id)
+                    throw new InvalidOperationException("A media resource cannot change organizations.");
+                if (previous.IsFolder != resource.IsFolder)
+                    throw new InvalidOperationException("A folder cannot be converted to or from a media file.");
+                if ((previous.IsFolder || previous.ParentFolder != null || resource.ParentFolder != null) &&
+                    previous.MediaLibrary?.Id != resource.MediaLibrary?.Id)
+                    throw new InvalidOperationException("Moving resources between libraries is not supported.");
+            }
+
+            if (resource.IsFolder && String.IsNullOrWhiteSpace(resource.MediaLibrary?.Id))
+                throw new InvalidOperationException("A folder must belong to a media library.");
+
+            if (resource.ParentFolder == null) return;
+            if (String.IsNullOrWhiteSpace(resource.MediaLibrary?.Id) || String.IsNullOrWhiteSpace(resource.ParentFolder.Id))
+                throw new InvalidOperationException("A parent folder and media library ID are required.");
+
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { resource.Id };
+            var parentId = resource.ParentFolder.Id;
+            while (!String.IsNullOrWhiteSpace(parentId))
+            {
+                if (!visited.Add(parentId))
+                    throw new InvalidOperationException("A resource cannot be placed inside itself or one of its descendants.");
+
+                // Bypass cached document reads for the hierarchy invariant.
+                var parent = await GetDocumentAsync(parentId, null, false);
+                if (parent == null || parent.IsDeleted == true || !parent.IsFolder ||
+                    parent.OwnerOrganization?.Id != resource.OwnerOrganization?.Id ||
+                    parent.MediaLibrary?.Id != resource.MediaLibrary?.Id)
+                    throw new InvalidOperationException("The parent must be an existing folder in the same organization and media library.");
+
+                if (parentId == resource.ParentFolder.Id)
+                    resource.ParentFolder = parent.ToEntityHeader();
+
+                parentId = parent.ParentFolder?.Id;
+            }
+        }
+
+        private Task SaveResourceAsync(MediaResource resource, bool allowCreate)
+        {
+            return WithHierarchyLockAsync(resource.OwnerOrganization?.Id, async () =>
+            {
+                var previous = await GetDocumentAsync(resource.Id, null, false);
+                if (previous == null)
+                {
+                    if (!allowCreate)
+                        throw new InvalidOperationException("The media resource no longer exists.");
+                    await ValidateHierarchyAsync(resource, null);
+                    await CreateDocumentAsync(resource);
+                    return;
+                }
+
+                if (previous.IsDeleted == true)
+                    throw new InvalidOperationException("The media resource has been deleted.");
+
+                await ValidateHierarchyAsync(resource, previous);
+                var hierarchyEdit = previous.IsFolder || previous.ParentFolder != null || resource.ParentFolder != null;
+                await UpsertDocumentAsync(resource, checkEtag: hierarchyEdit);
+            });
         }
 
         public async Task<InvokeResult> AddMediaAsync(byte[] data, string orgId, string fileName, string contentType)
@@ -89,12 +202,12 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public Task AddOrUpdateMediaResourceAsync(MediaResource updated)
         {
-            return this.UpsertDocumentAsync(updated);
+            return SaveResourceAsync(updated, true);
         }
 
         public Task UpdateMediaResourceRecordAsync(MediaResource updated)
         {
-            return this.UpsertDocumentAsync(updated);
+            return SaveResourceAsync(updated, false);
         }
 
         public async Task<MediaResource> TryGetMediaResourceRecordAsync(string id)
@@ -174,9 +287,30 @@ namespace LagoVista.MediaServices.CloudRepos
             return record;
         }
 
-        public Task DeleteMediaRecordAsync(string id)
+        public async Task DeleteMediaRecordAsync(string id)
         {
-            return this.DeleteDocumentAsync(id);
+            var existing = await GetDocumentAsync(id, null, false);
+            if (existing == null || existing.IsDeleted == true)
+                throw new InvalidOperationException("The media resource no longer exists.");
+
+            await WithHierarchyLockAsync(existing.OwnerOrganization?.Id, async () =>
+            {
+                var current = await GetDocumentAsync(id, null, false);
+                if (current == null || current.IsDeleted == true)
+                    throw new InvalidOperationException("The media resource no longer exists.");
+                if (current.IsFolder)
+                {
+                    var children = await QuerySummaryAsync<MediaResourceSummary, MediaResource>(
+                        item => item.ParentFolder != null && item.ParentFolder.Id == id,
+                        item => item.Id, ListRequest.Create(1, 1));
+                    if (!children.Successful)
+                        throw new InvalidOperationException("Could not check whether the folder is empty.");
+                    if (children.Model.Any())
+                        throw new InvalidOperationException("The folder is not empty.");
+                }
+
+                await DeleteDocumentAsync(id);
+            });
         }
 
         public Task<InvokeResult<string>> GetMediaReadUrlAsync(string blobReferenceName, string org, System.Threading.CancellationToken cancellationToken = default)
