@@ -41,7 +41,7 @@ namespace LagoVista.MediaServices.MediaTests
             ETag = "existing-tag"
         };
 
-        private static (MediaServicesRepo repo, Mock<IDocumentStorageClient> storage, Dictionary<string, MediaResource> records) CreateRepo(Mock<INotificationPublisher> publisher = null)
+        private static (MediaServicesRepo repo, Mock<IDocumentStorageClient> storage, Dictionary<string, MediaResource> records) CreateRepo(Mock<INotificationPublisher> publisher = null, Mock<ICacheProvider> cacheOverride = null)
         {
             var records = new Dictionary<string, MediaResource>();
             var storage = new Mock<IDocumentStorageClient>();
@@ -54,9 +54,9 @@ namespace LagoVista.MediaServices.MediaTests
                 .ReturnsAsync((MediaResource item, string tag) => new OperationResponse<MediaResource>(item));
             var provider = new Mock<IDocumentStorageClientProvider>();
             provider.Setup(s => s.GetClient()).Returns(storage.Object);
-            var cache = new Mock<ICacheProvider>();
-            cache.Setup(s => s.AttemptAcquireLockAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>())).ReturnsAsync(true);
-            cache.Setup(s => s.ReleaseLockAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
+            var cache = cacheOverride ?? new Mock<ICacheProvider>();
+            if (cacheOverride == null) cache.Setup(s => s.AttemptAcquireLockAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>())).ReturnsAsync(true);
+            if (cacheOverride == null) cache.Setup(s => s.ReleaseLockAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
             var services = new Mock<IDocumentCloudCachedServices>();
             services.SetupGet(s => s.AdminLogger).Returns(Mock.Of<IAdminLogger>());
             services.SetupGet(s => s.DocumentStorageClientProvider).Returns(provider.Object);
@@ -119,6 +119,76 @@ namespace LagoVista.MediaServices.MediaTests
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(Folder("other", parent.ToEntityHeader())));
             publisher.Verify(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, $"media-library:{Org.Id}:{Library.Id}",
                     MediaResourceChangedNotification.MessageText, It.IsAny<MediaResourceChangedNotification>(), NotificationVerbosity.Normal), Times.Once);
+        }
+
+        [TestMethod]
+        public async Task SlowAndFailingPublisherDoesNotHoldHierarchyLock()
+        {
+            var publisher = new Mock<INotificationPublisher>();
+            var cache = new Mock<ICacheProvider>();
+            var gate = new object();
+            string owner = null;
+            cache.Setup(c => c.AttemptAcquireLockAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>()))
+                .ReturnsAsync((string key, string token, TimeSpan? lease) =>
+                {
+                    lock (gate) { if (owner != null) return false; owner = token; return true; }
+                });
+            cache.Setup(c => c.ReleaseLockAsync(It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync((string key, string token) =>
+                {
+                    lock (gate) { if (owner != token) return false; owner = null; return true; }
+                });
+            var (repo, storage, records) = CreateRepo(publisher, cache);
+            var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string ownerAtPublish = "not observed";
+            publisher.Setup(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, It.IsAny<string>(),
+                MediaResourceChangedNotification.MessageText, It.IsAny<MediaResourceChangedNotification>(), NotificationVerbosity.Normal))
+                .Returns((Targets target, Channels channel, string id, string msg, MediaResourceChangedNotification change, NotificationVerbosity v) =>
+                {
+                    if (change.DisplayName != "first") return Task.CompletedTask;
+                    lock (gate) ownerAtPublish = owner;
+                    entered.TrySetResult(true);
+                    return finish.Task;
+                });
+            var first = repo.AddMediaResourceRecordAsync(Folder("first"));
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.IsNull(ownerAtPublish);
+                await repo.AddMediaResourceRecordAsync(Folder("second")).WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.IsFalse(first.IsCompleted);
+                storage.Verify(st => st.CreateDocumentAsync(It.IsAny<MediaResource>()), Times.Exactly(2));
+            }
+            finally { finish.TrySetException(new InvalidOperationException("publisher unavailable")); }
+            await first.WaitAsync(TimeSpan.FromSeconds(5));
+            cache.Verify(c => c.ReleaseLockAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(2));
+        }
+
+        [TestMethod]
+        public async Task FlatQueriesExcludeFoldersButRetainNestedMedia()
+        {
+            var (repo, storage, records) = CreateRepo();
+            var root = Folder("root");
+            root.MediaTypeKey = "images";
+            var media = Folder("photo", root.ToEntityHeader());
+            media.MediaTypeKey = "images";
+            media.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Picture);
+            media.ExternalUrl = "https://example.com/photo.png";
+            var all = new[] { root, media };
+            storage.Setup(st => st.QuerySummaryAsync("MediaResource", It.IsAny<Expression<Func<MediaResource, bool>>>(),
+                It.IsAny<Expression<Func<MediaResource, string>>>(), It.IsAny<ListRequest>(), It.IsAny<bool>()))
+                .ReturnsAsync((string entityType, Expression<Func<MediaResource, bool>> query, Expression<Func<MediaResource, string>> sort, ListRequest request, bool descending) =>
+                    ListResponse<MediaResource>.Create(request, all.Where(query.Compile())));
+            foreach (var response in new[] {
+                await repo.GetResourcesAsync(Org.Id, ListRequest.Create(1, 10)),
+                await repo.GetResourcesForLibraryAsync(Org.Id, Library.Id, ListRequest.Create(1, 10)),
+                await repo.GetResourcesForMediaTypeKeyLibrary(Org.Id, "images", ListRequest.Create(1, 10)) })
+            {
+                CollectionAssert.AreEqual(new[] { media.Id.ToString() }, response.Model.Select(x => x.Id.ToString()).ToArray());
+            }
+            var children = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, null, ListRequest.Create(1, 10));
+            Assert.IsTrue(children.Model.Single().IsFolder);
         }
 
         [TestMethod]
