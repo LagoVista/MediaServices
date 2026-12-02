@@ -37,7 +37,7 @@ namespace LagoVista.MediaServices.MediaTests
             ETag = "existing-tag"
         };
 
-        private static (MediaServicesRepo repo, Mock<IDocumentStorageClient> storage, Dictionary<string, MediaResource> records) CreateRepo()
+        private static (MediaServicesRepo repo, Mock<IDocumentStorageClient> storage, Dictionary<string, MediaResource> records) CreateRepo(Mock<INotificationPublisher> publisher = null)
         {
             var records = new Dictionary<string, MediaResource>();
             var storage = new Mock<IDocumentStorageClient>();
@@ -57,7 +57,64 @@ namespace LagoVista.MediaServices.MediaTests
             services.SetupGet(s => s.AdminLogger).Returns(Mock.Of<IAdminLogger>());
             services.SetupGet(s => s.DocumentStorageClientProvider).Returns(provider.Object);
             services.SetupGet(s => s.CacheProvider).Returns(cache.Object);
-            return (new MediaServicesRepo(Mock.Of<ICloudFileStorageClient>(), services.Object, Mock.Of<INotificationPublisher>()), storage, records);
+            return (new MediaServicesRepo(Mock.Of<ICloudFileStorageClient>(), services.Object, publisher?.Object ?? Mock.Of<INotificationPublisher>()), storage, records);
+        }
+
+        [TestMethod]
+        public void ChangePayloadIdentifiesOperationsAndAffectedFolders()
+        {
+            var parent = Folder("parent");
+            var before = Folder("child");
+            var after = Folder("child", parent.ToEntityHeader());
+            var move = MediaResourceChangedNotification.Create(before, after);
+            Assert.AreEqual(MediaResourceChangeOperation.Moved, move.Operation);
+            Assert.AreEqual(parent.Id.ToString(), move.ParentFolderId);
+            Assert.IsNull(move.PreviousParentFolderId);
+            Assert.AreEqual(Library.Id, move.LibraryId);
+            Assert.AreEqual(after.Id.ToString(), move.ResourceId);
+            Assert.IsTrue(move.IsFolder);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(move.EventId));
+            Assert.AreEqual(MediaResourceChangeOperation.Created, MediaResourceChangedNotification.Create(null, after).Operation);
+            var deleted = MediaResourceChangedNotification.Create(after, null);
+            Assert.AreEqual(MediaResourceChangeOperation.Deleted, deleted.Operation);
+            Assert.AreEqual(parent.Id.ToString(), deleted.PreviousParentFolderId);
+            Assert.IsNull(deleted.ParentFolderId);
+            var renamed = Folder("child", parent.ToEntityHeader());
+            renamed.Name = "Renamed";
+            Assert.AreEqual(MediaResourceChangeOperation.Renamed, MediaResourceChangedNotification.Create(after, renamed).Operation);
+            Assert.AreEqual(MediaResourceChangeOperation.Updated, MediaResourceChangedNotification.Create(after, after).Operation);
+            var revised = Folder("child", parent.ToEntityHeader());
+            revised.History.Add(new MediaResourceHistory());
+            Assert.AreEqual(MediaResourceChangeOperation.RevisionAdded, MediaResourceChangedNotification.Create(after, revised).Operation);
+        }
+
+        [TestMethod]
+        public async Task PublishOccursOnceAfterPersistenceAndNeverAfterFailedWrite()
+        {
+            var publisher = new Mock<INotificationPublisher>();
+            var (repo, storage, records) = CreateRepo(publisher);
+            var persisted = false;
+            var parent = Folder("parent");
+            var child = Folder("child", parent.ToEntityHeader());
+            records[parent.Id] = parent;
+            storage.Setup(s => s.CreateDocumentAsync(It.IsAny<MediaResource>()))
+                .ReturnsAsync((MediaResource item) => { persisted = true; return new OperationResponse<MediaResource>(item); });
+            publisher.Setup(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, Library.Id,
+                    MediaResourceChangedNotification.MessageText, It.IsAny<MediaResourceChangedNotification>(), NotificationVerbosity.Normal))
+                .Callback<Targets, Channels, string, string, MediaResourceChangedNotification, NotificationVerbosity>((t, c, id, msg, change, v) =>
+                {
+                    Assert.IsTrue(persisted);
+                    Assert.AreEqual(MediaResourceChangeOperation.Created, change.Operation);
+                    Assert.AreEqual(parent.Id.ToString(), change.ParentFolderId);
+                }).Returns(Task.CompletedTask);
+            await repo.AddMediaResourceRecordAsync(child);
+            publisher.Verify(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, Library.Id,
+                    MediaResourceChangedNotification.MessageText, It.IsAny<MediaResourceChangedNotification>(), NotificationVerbosity.Normal), Times.Once);
+            storage.Setup(s => s.CreateDocumentAsync(It.IsAny<MediaResource>()))
+                .ThrowsAsync(new InvalidOperationException("storage unavailable"));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(Folder("other", parent.ToEntityHeader())));
+            publisher.Verify(p => p.PublishAsync(Targets.WebSocket, Channels.Entity, Library.Id,
+                    MediaResourceChangedNotification.MessageText, It.IsAny<MediaResourceChangedNotification>(), NotificationVerbosity.Normal), Times.Once);
         }
 
         [TestMethod]

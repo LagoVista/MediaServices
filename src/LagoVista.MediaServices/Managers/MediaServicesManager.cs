@@ -205,7 +205,9 @@ namespace LagoVista.MediaServices.Managers
             resource.History.Insert(0, history);
             resource.CurrentRevision = history.Id;
 
-            await _mediaRepo.AddMediaAsync(newBuffer, org.Id, history.StorageReferenceName, resource.MimeType);
+            var upload = await _mediaRepo.AddMediaAsync(newBuffer, org.Id, history.StorageReferenceName, resource.MimeType);
+            if (!upload.Successful)
+                return InvokeResult<MediaResource>.FromInvokeResult(upload);
 
             resource.FileName = newFileName;
             resource.Width = width;
