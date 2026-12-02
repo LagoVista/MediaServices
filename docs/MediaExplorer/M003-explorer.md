@@ -17,7 +17,7 @@ Status: **Core source implemented; host/package integration blocked at NPM packa
 - Navigation and inspector collapse controls; accessible range controls for pane widths; tree arrow-key focus and expand/collapse; keyboard activation for folder/resource open.
 - Host callbacks preserve resource creation, generated-audio, editor and download flows.
 - Folder inspector displays an Open Folder action rather than resource edit/download actions.
-- PDF preview URL is restricted to HTTP(S) and passed through Angular `DomSanitizer` as a resource URL.
+- PDF preview is restricted to HTTP(S) and passed through Angular `DomSanitizer` as a resource URL.
 - Shared styles use semantic theme variables; no local color palette.
 
 ## Source evidence
@@ -31,16 +31,16 @@ Status: **Core source implemented; host/package integration blocked at NPM packa
 
 - Baseline existing-code builds passed: `ui-media-tools` execution `c6455541d3734b67ad8e6d2d45ed54bb`; controls execution `ccbee32dea184e8d81f6775660d20265`.
 - Controls source compile passed after the initial implementation: `00d65f0c85e5450d8fda8a742b4d4e97` (restore/build passed; test step reported `npm_tests_not_available`).
-- Latest controls source compile including sanitizer and keyboard fixes: `26553118353045079f07d9cdbff720e4` (restore/build passed; 7.0s build; test step reported `npm_tests_not_available`).
-- A focused template build exposed TS2345 because Angular typed key modifiers as `Event`; corrected by explicitly narrowing the event at the template boundary. Latest compile passed.
+- Latest controls source compile including sanitizer, folder inspector and keyboard fixes: `26553118353045079f07d9cdbff720e4` (restore/build passed; 7.0s build; test step reported `npm_tests_not_available`).
+- A focused template build exposed TS2345 because Angular key modifiers are typed as `Event`; corrected by casting the event at the template boundary. The latest compile passed.
 - The package repository has no configured npm test script. No automated component test suite has run.
 
 ## Package and host integration blocker
 
-- Forge `component-build` compile-only succeeds, but `shouldPackage=true` repeatedly fails at the package step with `npm_pack_failed`: `NPM package preparation failed: InvalidDataException`. Representative executions: `12c67aa1b61d475c9b349dff78fe4704`, `60ae88c21f4e4d6f895ae807882c55ce`, `95f694c45e774777a6d8bd8ad0b4dc4e`, `7c88b57a7814441982dfc5e1483cd392`, `db9b17f585684c498af42cd5393f4a2e`. Build and test-preparation stages succeeded; failure is isolated to NPM package preparation.
-- Canonical `npm_publish` produced package versions 22.0.17 and 22.0.18, but they are not acceptable substitutes for the Angular package build: host consumption still fails with `TS2305: Module '@nuviot/ui-media-controls' has no exported member 'MediaExplorerComponent'`.
+- Forge `component-build` compile-only succeeds, but `shouldPackage=true` repeatedly fails at the package step with `npm_pack_failed`: `NPM package preparation failed: InvalidDataException`. Representative executions: `12c67aa1b61d475c9b349dff78fe4704`, `60ae88c21f4e4d6f895ae807882c55ce`, `95f694c45e774777a6d8bd8ad0b4dc4e`, `7c88b57a7814441982dfc5e1483cd392`, `db9b17f585684c498af42cd5393f4a2e`. Restore/build/test-preparation stages succeeded; failure is isolated to NPM package preparation. Failed version reservations must not be reused.
+- Latest observed DEV SoftwareComponent catalog state: current version 22.0.13, vNext 22.1.6.
+- Canonical `npm_publish` produced NPM versions 22.0.17 and 22.0.18, but they are not accepted as usable Angular package releases: host consumption of 22.0.18 still fails with `TS2305: Module '@nuviot/ui-media-controls' has no exported member 'MediaExplorerComponent'`.
 - Host component build `671ad296166b4075963b94c4e5ea0061` failed at Angular build with TS2305 and consequent NG1010. The host has not passed integration compilation.
-- The DEV SoftwareComponent catalog still reports current version 22.0.13; failed package attempts reserved subsequent 22.1.x versions. Do not reuse reserved versions. Latest observed vNext was 22.1.5.
 - Do not claim a usable package publication, host integration acceptance or DEV deployment.
 
 ## Remaining acceptance / next action
