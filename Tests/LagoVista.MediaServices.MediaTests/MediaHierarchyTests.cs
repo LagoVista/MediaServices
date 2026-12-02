@@ -26,7 +26,7 @@ namespace LagoVista.MediaServices.MediaTests
 
         private static MediaResource Folder(string id, EntityHeader parent = null) => new MediaResource
         {
-            Id = id,
+            Id = id.ToUpperInvariant().PadRight(32, '0'),
             Name = id,
             Key = id.ToLowerInvariant(),
             OwnerOrganization = Org,
