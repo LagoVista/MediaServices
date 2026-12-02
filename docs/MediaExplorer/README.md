@@ -1,6 +1,6 @@
 # Media Explorer — engineering plan
 
-Status: agreed direction; implementation pending. This is the coordination point for the Media Explorer across MediaServices, Notifications, generated contracts/services, shared UI and ui-media-tools.
+Status: Session 1 backend source implemented; unit/build proof recorded in M001, M002 and M007. Coordinated release, regenerated contracts and live authorization/delivery proof pending. This is the coordination point for the Media Explorer across MediaServices, Notifications, generated contracts/services, shared UI and ui-media-tools.
 
 ## Outcome
 A polished, theme-native, desktop-style shared media workspace for people and Trexels: navigate a multi-level tree, browse media, preview, rename, move, create folders and receive live changes.
