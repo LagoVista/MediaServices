@@ -22,7 +22,7 @@ namespace LagoVista.MediaServices.Services
 
         public static string Prepare(string script, out bool isSsml)
         {
-            var text = Sanitize(script);
+            var text = Sanitize(script)?.Replace("\U0001F553", "[pause=0.5]");
             isSsml = false;
             if (String.IsNullOrWhiteSpace(text)) return text;
 
@@ -68,7 +68,7 @@ namespace LagoVista.MediaServices.Services
 
             if (!isSsml) return text;
             result.Append(Escape(text.Substring(sourceIndex)));
-            return result.ToString();
+            return "<speak>" + result.ToString() + "</speak>";
         }
 
         private static bool TryPause(Match match, out decimal seconds)
@@ -130,8 +130,7 @@ namespace LagoVista.MediaServices.Services
 
         private static string Escape(string value)
         {
-            return value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
-                .Replace("\"", "&quot;").Replace("'", "&apos;");
+            return value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
         }
     }
 }
