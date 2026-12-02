@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "scenarios": [
+    {
+      "key": "media-explorer.guard",
+      "file": "api-tests/scenarios/media-explorer-guard.json",
+      "description": "Provision a DEV test library and prove valid and refused scoped subscription requests. Does not open a socket."
+    },
+    {
+      "key": "media-explorer.hierarchy",
+      "file": "api-tests/scenarios/media-explorer-hierarchy.json",
+      "description": "Temporary DEV library, root/nested/empty/deep child queries, flat-list compatibility, rename/move and cleanup."
+    }
+  ]
+}

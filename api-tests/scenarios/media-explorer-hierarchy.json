@@ -1,0 +1,422 @@
+{
+  "schemaVersion": 1,
+  "key": "media-explorer.hierarchy",
+  "generate": {
+    "suffix": "unique-string"
+  },
+  "steps": [
+    {
+      "id": "library-factory",
+      "method": "GET",
+      "path": "/api/media/library/factory",
+      "capture": {
+        "libraryId": "$.model.id",
+        "orgId": "$.model.ownerOrganization.id",
+        "orgName": "$.model.ownerOrganization.text",
+        "userId": "$.model.createdBy.id",
+        "userName": "$.model.createdBy.text",
+        "created": "$.model.creationDate",
+        "updated": "$.model.lastUpdatedDate"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "id": "library-create",
+      "method": "POST",
+      "path": "/api/media/library",
+      "body": {
+        "id": "{{libraryId}}",
+        "name": "Media explorer closeout {{suffix}}",
+        "key": "media-explorer-closeout-{{suffix}}",
+        "icon": "lago-icon://system/nuvos-semantic-icon/media-library-default",
+        "ownerOrganization": {
+          "id": "{{orgId}}",
+          "text": "{{orgName}}"
+        },
+        "createdBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "lastUpdatedBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "creationDate": "{{created}}",
+        "lastUpdatedDate": "{{updated}}"
+      },
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true
+        }
+      }
+    },
+    {
+      "id": "empty-library",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/children",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 0
+        }
+      }
+    },
+    {
+      "id": "root-factory",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/resource/factory",
+      "capture": {
+        "root": "$.model.id"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "id": "root-create",
+      "method": "POST",
+      "path": "/api/media/resource",
+      "body": {
+        "id": "{{root}}",
+        "name": "Root",
+        "key": "root-{{suffix}}",
+        "icon": "lago-icon://system/nuvos-semantic-icon/media-resource-default",
+        "ownerOrganization": {
+          "id": "{{orgId}}",
+          "text": "{{orgName}}"
+        },
+        "createdBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "lastUpdatedBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "creationDate": "{{created}}",
+        "lastUpdatedDate": "{{updated}}",
+        "mediaLibrary": {
+          "id": "{{libraryId}}",
+          "text": "Media explorer closeout {{suffix}}"
+        },
+        "resourceType": {
+          "id": "folder",
+          "key": "folder",
+          "text": "Folder"
+        },
+        "isFileUpload": false
+      },
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.result.id": "{{root}}",
+          "$.result.isFolder": true,
+          "$.result.canExpand": true
+        }
+      }
+    },
+    {
+      "id": "child-factory",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/resource/factory",
+      "capture": {
+        "child": "$.model.id"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "id": "child-create",
+      "method": "POST",
+      "path": "/api/media/resource",
+      "body": {
+        "id": "{{child}}",
+        "name": "Child",
+        "key": "child-{{suffix}}",
+        "icon": "lago-icon://system/nuvos-semantic-icon/media-resource-default",
+        "ownerOrganization": {
+          "id": "{{orgId}}",
+          "text": "{{orgName}}"
+        },
+        "createdBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "lastUpdatedBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "creationDate": "{{created}}",
+        "lastUpdatedDate": "{{updated}}",
+        "mediaLibrary": {
+          "id": "{{libraryId}}",
+          "text": "Media explorer closeout {{suffix}}"
+        },
+        "resourceType": {
+          "id": "folder",
+          "key": "folder",
+          "text": "Folder"
+        },
+        "isFileUpload": false,
+        "parentFolder": {
+          "id": "{{root}}",
+          "text": "Root"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.result.id": "{{child}}",
+          "$.result.isFolder": true,
+          "$.result.canExpand": true
+        }
+      }
+    },
+    {
+      "id": "grand-factory",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/resource/factory",
+      "capture": {
+        "grand": "$.model.id"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "id": "grand-create",
+      "method": "POST",
+      "path": "/api/media/resource",
+      "body": {
+        "id": "{{grand}}",
+        "name": "Grandchild",
+        "key": "grandchild-{{suffix}}",
+        "icon": "lago-icon://system/nuvos-semantic-icon/media-resource-default",
+        "ownerOrganization": {
+          "id": "{{orgId}}",
+          "text": "{{orgName}}"
+        },
+        "createdBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "lastUpdatedBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "creationDate": "{{created}}",
+        "lastUpdatedDate": "{{updated}}",
+        "mediaLibrary": {
+          "id": "{{libraryId}}",
+          "text": "Media explorer closeout {{suffix}}"
+        },
+        "resourceType": {
+          "id": "folder",
+          "key": "folder",
+          "text": "Folder"
+        },
+        "isFileUpload": false,
+        "parentFolder": {
+          "id": "{{child}}",
+          "text": "Root"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.result.id": "{{grand}}",
+          "$.result.isFolder": true,
+          "$.result.canExpand": true
+        }
+      }
+    },
+    {
+      "id": "root-only",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/children",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 1
+        }
+      }
+    },
+    {
+      "id": "nested-only",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/children?parentFolderId={{root}}",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 1
+        }
+      }
+    },
+    {
+      "id": "deep-child-only",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/children?parentFolderId={{child}}",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 1
+        }
+      }
+    },
+    {
+      "id": "empty-folder",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/children?parentFolderId={{grand}}",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 0
+        }
+      }
+    },
+    {
+      "id": "legacy-flat-excludes-folders",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/resources",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 0
+        }
+      }
+    },
+    {
+      "id": "read-child",
+      "method": "GET",
+      "path": "/api/media/resource/{{child}}",
+      "capture": {
+        "childEtag": "$.model._etag"
+      },
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.model.name": "Child",
+          "$.model.parentFolder.id": "{{root}}"
+        }
+      }
+    },
+    {
+      "id": "rename-and-move-child",
+      "method": "PUT",
+      "path": "/api/media/resource",
+      "body": {
+        "id": "{{child}}",
+        "name": "Renamed Child",
+        "key": "changed-{{suffix}}",
+        "icon": "lago-icon://system/nuvos-semantic-icon/media-resource-default",
+        "ownerOrganization": {
+          "id": "{{orgId}}",
+          "text": "{{orgName}}"
+        },
+        "createdBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "lastUpdatedBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "creationDate": "{{created}}",
+        "lastUpdatedDate": "{{updated}}",
+        "mediaLibrary": {
+          "id": "{{libraryId}}",
+          "text": "Media explorer closeout {{suffix}}"
+        },
+        "resourceType": {
+          "id": "folder",
+          "key": "folder",
+          "text": "Folder"
+        },
+        "isFileUpload": false,
+        "parentFolder": null,
+        "description": "Closeout fixture metadata",
+        "_etag": "{{childEtag}}"
+      },
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.result.id": "{{child}}",
+          "$.result.key": "child-{{suffix}}",
+          "$.result.name": "Renamed Child"
+        }
+      }
+    },
+    {
+      "id": "after-move-root",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/children",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 2
+        }
+      }
+    },
+    {
+      "id": "after-move-previous-parent",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/children?parentFolderId={{root}}",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 0
+        }
+      }
+    },
+    {
+      "id": "after-move-grandchild-remains",
+      "method": "GET",
+      "path": "/api/media/library/{{libraryId}}/children?parentFolderId={{child}}",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true,
+          "$.recordCount": 1
+        }
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "id": "cleanup-grand",
+      "method": "DELETE",
+      "path": "/api/media/resource/{{grand}}"
+    },
+    {
+      "id": "cleanup-child",
+      "method": "DELETE",
+      "path": "/api/media/resource/{{child}}"
+    },
+    {
+      "id": "cleanup-root",
+      "method": "DELETE",
+      "path": "/api/media/resource/{{root}}"
+    },
+    {
+      "id": "cleanup-library",
+      "method": "DELETE",
+      "path": "/api/media/library/{{libraryId}}"
+    }
+  ]
+}

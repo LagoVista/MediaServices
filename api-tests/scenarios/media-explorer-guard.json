@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "key": "media-explorer.guard",
+  "generate": {
+    "suffix": "unique-string"
+  },
+  "steps": [
+    {
+      "id": "library-factory",
+      "method": "GET",
+      "path": "/api/media/library/factory",
+      "capture": {
+        "libraryId": "$.model.id",
+        "orgId": "$.model.ownerOrganization.id",
+        "orgName": "$.model.ownerOrganization.text",
+        "userId": "$.model.createdBy.id",
+        "userName": "$.model.createdBy.text",
+        "created": "$.model.creationDate",
+        "updated": "$.model.lastUpdatedDate"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "id": "library-create",
+      "method": "POST",
+      "path": "/api/media/library",
+      "body": {
+        "id": "{{libraryId}}",
+        "name": "Media explorer closeout {{suffix}}",
+        "key": "media-explorer-closeout-{{suffix}}",
+        "icon": "lago-icon://system/nuvos-semantic-icon/media-library-default",
+        "ownerOrganization": {
+          "id": "{{orgId}}",
+          "text": "{{orgName}}"
+        },
+        "createdBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "lastUpdatedBy": {
+          "id": "{{userId}}",
+          "text": "{{userName}}"
+        },
+        "creationDate": "{{created}}",
+        "lastUpdatedDate": "{{updated}}"
+      },
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true
+        }
+      }
+    },
+    {
+      "id": "authorized-library-subscription",
+      "method": "GET",
+      "path": "/api/wsuri/entity/media-library:{{orgId}}:{{libraryId}}/normal",
+      "expect": {
+        "status": 200,
+        "json": {
+          "$.successful": true
+        }
+      }
+    },
+    {
+      "id": "foreign-org-scope-refused",
+      "method": "GET",
+      "path": "/api/wsuri/entity/media-library:foreign-org:{{libraryId}}/normal",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "id": "wrong-channel-refused",
+      "method": "GET",
+      "path": "/api/wsuri/org/media-library:{{orgId}}:{{libraryId}}/normal",
+      "expect": {
+        "status": 401
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "id": "cleanup-library",
+      "method": "DELETE",
+      "path": "/api/media/library/{{libraryId}}"
+    }
+  ]
+}
