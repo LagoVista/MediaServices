@@ -1,43 +1,59 @@
 # M003 — Reusable explorer shell
 
-Status: **Implementation in progress**. Depends on M000 and released M002 contract/service.
+Status: **Core source implemented; host/package integration blocked at NPM packaging**. Depends on M000 and released M002 contract/service.
 
 ## Ownership and integration
 
 - Reusable standalone Angular component: `@nuviot/ui-media-controls`, exported as `MediaExplorerComponent` / `nuviot-media-explorer`.
 - Host: `softwarelogistics/ui-media-tools`; host supplies libraries, `MediaService.loadMediaChildren`, editor navigation and download callbacks.
-- No application-specific route or editor implementation is moved into the reusable library. Existing media editor remains the host's responsibility.
+- No application-specific route or editor implementation is moved into the reusable library. Existing media editor and generated-audio action remain host-owned.
 
-## Implemented on `feature/media-explorer-foundation`
+## Implemented
 
-- Three-pane layout: recursive library/folder navigation, resource browser, preview/properties inspector.
-- Lazy immediate-child retrieval through the supplied generated-contract-backed loader; page size 200 and subsequent pages fetched until a short page.
+- Three-pane layout: recursive library/folder navigation, resource browser and preview/properties inspector.
+- Lazy immediate-child retrieval through the generated-contract-backed host loader; page size 200 and subsequent pages fetched until a short page.
 - Component-lifetime branch cache, in-flight request deduplication, active-navigation generation guard, cached history and breadcrumbs.
 - Expand/collapse tree, library root, folder-first contents, back/forward/up/refresh, grid/details mode, sort by name/type, thumbnail density and resource selection.
-- Navigation and inspector collapse controls; accessible range controls for pane widths; keyboard activation for folder/resource open.
-- Host integration switches the media-library resource browsing route to the reusable explorer. Existing editor and upload/revision form are retained and reached through host callbacks.
+- Navigation and inspector collapse controls; accessible range controls for pane widths; tree arrow-key focus and expand/collapse; keyboard activation for folder/resource open.
+- Host callbacks preserve resource creation, generated-audio, editor and download flows.
+- Folder inspector displays an Open Folder action rather than resource edit/download actions.
+- PDF preview URL is restricted to HTTP(S) and passed through Angular `DomSanitizer` as a resource URL.
+- Shared styles use semantic theme variables; no local color palette.
 
 ## Source evidence
 
-- Repository: [ui-media-controls](https://github.com/softwarelogistics/ui-media-controls/tree/feature/media-explorer-foundation)
-- Component implementation commits: `356e65618954ca08f340b81c3a549de7829d66c9`, `f1b492648010adb8822859fbf80fe7d3d53129c0`, `64a881d277f54e15449b4217ac567002e48cc8e7`, `c70dfa635ebdca4a194bb1bb0bc3d84b44a2cc09`, `55909c11f87d66b148d85017f8769354b78f675b`, `9ce81533a6e0ee07c847712c67a6071c51c5b270`, `d400019ac879650e7b02400f0368435087055ef2`.
-- Host commits: `e728d5d58dc742909a100fdd8fd3b228c7ece65d`, `ba67977e890170b25e031c166a605f1d8d6de3e2`.
-- Lockfile updated to contracts 5.0.155 and services 22.0.53 (no fabricated integrity values): controls commit `6a4981b536a14e01766c41d98f900cadda528e91`.
+- Reusable component repository: [softwarelogistics/ui-media-controls](https://github.com/softwarelogistics/ui-media-controls), main commit `c2f69d4d26cef73e9d63d1e736a90be60cec5a87`.
+- The reusable explorer was merged from PR #1, then refined with PDF URL validation, keyboard focus and folder inspector handling.
+- Host integration repository: [softwarelogistics/ui-media-tools](https://github.com/softwarelogistics/ui-media-tools/tree/feature/media-explorer-foundation), branch commit `77ad706f562fd75bd82b5e3cae3973d79af5929f`.
+- Session 1 generated dependencies: `@nuviot/contracts` 5.0.155 and `@nuviot/services` 22.0.53. Both are pinned in the host lockfile; controls lockfile resolves the same versions.
 
 ## Build evidence
 
-- Baseline main builds passed before implementation (no npm test script configured).
-- First implementation build `793a8ce0ca28453aa9cc1a95cd1ad422` failed with TS2341: template accessed private `history`. Fixed in `d400019ac879650e7b02400f0368435087055ef2`.
-- Follow-up build `488c4d29128d4fd5a3ad0d1d4a2b73e2` succeeded, including restore and Angular partial compilation. Forge reports `npm_tests_not_available`; no npm test script exists.
-- Lockfile-aligned build `f8d9c255e3f94ff79a390c70d8cd5224` is running; record final outcome before closing.
- 
-## Remaining acceptance
+- Baseline existing-code builds passed: `ui-media-tools` execution `c6455541d3734b67ad8e6d2d45ed54bb`; controls execution `ccbee32dea184e8d81f6775660d20265`.
+- Controls source compile passed after the initial implementation: `00d65f0c85e5450d8fda8a742b4d4e97` (restore/build passed; test step reported `npm_tests_not_available`).
+- Latest controls source compile including sanitizer and keyboard fixes: `26553118353045079f07d9cdbff720e4` (restore/build passed; 7.0s build; test step reported `npm_tests_not_available`).
+- A focused template build exposed TS2345 because Angular typed key modifiers as `Event`; corrected by explicitly narrowing the event at the template boundary. Latest compile passed.
+- The package repository has no configured npm test script. No automated component test suite has run.
 
-- Verify installed dependency resolutions from the post-restore build; test lockfile reproducibility.
-- Improve pane resizing to full pointer splitter behavior if review expects drag handles (current accessible range controls resize panes).
-- Add focused component tests / Playwright proof for lazy fetch, paging >200, deduplication, stale navigation, branch cache, refresh preservation, keyboard and editor callbacks.
-- Verify PDF/document preview behavior and use a safe document preview implementation.
-- Add Design System workbench fixture and capture default/light/dark/custom theme evidence.
-- Finish visual review and fix accessibility/responsive issues.
-- Publish component package and integrate the published version in ui-media-tools. Deploy host to DEV only after the integration build passes.
-- Session 1 runtime acceptance remains separately outstanding.
+## Package and host integration blocker
+
+- Forge `component-build` compile-only succeeds, but `shouldPackage=true` repeatedly fails at the package step with `npm_pack_failed`: `NPM package preparation failed: InvalidDataException`. Representative executions: `12c67aa1b61d475c9b349dff78fe4704`, `60ae88c21f4e4d6f895ae807882c55ce`, `95f694c45e774777a6d8bd8ad0b4dc4e`, `7c88b57a7814441982dfc5e1483cd392`, `db9b17f585684c498af42cd5393f4a2e`. Build and test-preparation stages succeeded; failure is isolated to NPM package preparation.
+- Canonical `npm_publish` produced package versions 22.0.17 and 22.0.18, but they are not acceptable substitutes for the Angular package build: host consumption still fails with `TS2305: Module '@nuviot/ui-media-controls' has no exported member 'MediaExplorerComponent'`.
+- Host component build `671ad296166b4075963b94c4e5ea0061` failed at Angular build with TS2305 and consequent NG1010. The host has not passed integration compilation.
+- The DEV SoftwareComponent catalog still reports current version 22.0.13; failed package attempts reserved subsequent 22.1.x versions. Do not reuse reserved versions. Latest observed vNext was 22.1.5.
+- Do not claim a usable package publication, host integration acceptance or DEV deployment.
+
+## Remaining acceptance / next action
+
+1. Diagnose and repair Forge NPM package preparation (`npm_pack_failed / InvalidDataException`) or provide a supported Angular-package publication path that emits the ng-packagr `dist` package with its generated declarations and exports.
+2. Publish a valid reusable package, verify the published package exports `MediaExplorerComponent`, then pin the exact immutable version in ui-media-tools manifest and lockfile.
+3. Rebuild the host; resolve any additional compiler/template errors. Preserve editor and generated-audio actions.
+4. Add focused component/Playwright tests for lazy fetch, >200 paging, deduplication, stale navigation, cache, refresh, tree keyboard navigation and editor callbacks.
+5. Capture theme screenshots in default/light/dark/custom and complete Design System workbench proof.
+6. Deploy ui-media-tools to DEV only after package and host builds pass; owner visual review remains pending.
+7. Session 1 authenticated runtime acceptance remains separately outstanding and is not waived by Session 2.
+
+## Layout limitations still requiring review
+
+- Pane widths currently use accessible range controls; pointer drag splitters are not implemented.
+- Revision metadata and semantic descriptions are not yet surfaced in the inspector.
