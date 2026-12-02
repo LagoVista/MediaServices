@@ -1162,7 +1162,20 @@ namespace LagoVista.MediaServices.Managers
                 resource.IsFileUpload = existing.IsFileUpload;
                 resource.ContentSize = existing.ContentSize;
                 resource.ContentSha256 = existing.ContentSha256;
-                resource.IsPublic = existing.IsPublic;
+                resource.OriginalUrl = existing.OriginalUrl;
+            }
+
+            // Visibility follows the existing owner-authorized media update flow.
+            // Promotion audit fields are server-owned, not supplied by the caller.
+            if (resource.IsPublic != existing.IsPublic && existing.OwnerOrganization?.Id != org.Id)
+                throw new NotAuthorizedException("Only the owning organization may change media visibility.");
+
+            resource.PublicPromotedBy = existing.PublicPromotedBy;
+            resource.PublicPromotionDate = existing.PublicPromotionDate;
+            if (resource.IsPublic && !existing.IsPublic)
+            {
+                resource.PublicPromotedBy = user;
+                resource.PublicPromotionDate = UtcTimestamp.Now;
             }
 
             ValidationCheck(resource, Actions.Update);

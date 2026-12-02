@@ -43,19 +43,20 @@ namespace LagoVista.MediaServices.CloudRepos
             return $"{prefix}{suffix}".ToLowerInvariant();
         }
 
-        public Task AddMediaResourceRecordAsync(MediaResource resource)
+        public async Task AddMediaResourceRecordAsync(MediaResource resource)
         {
-            return WithHierarchyLockAsync(resource.OwnerOrganization?.Id, async () =>
+            var change = await WithHierarchyLockAsync(resource.OwnerOrganization?.Id, async () =>
             {
                 await ValidateHierarchyAsync(resource, null);
                 await CreateDocumentAsync(resource);
-                await PublishResourceChangedAsync(null, resource);
+                return MediaResourceChangedNotification.Create(null, resource);
             });
+            await PublishResourceChangedAsync(change);
         }
 
         // Serialize hierarchy checks and writes across hosts, including callers that write
         // through the repository directly. Use the existing token-owned cache lock.
-        private async Task WithHierarchyLockAsync(string orgId, Func<Task> action)
+        private async Task<MediaResourceChangedNotification> WithHierarchyLockAsync(string orgId, Func<Task<MediaResourceChangedNotification>> action)
         {
             if (String.IsNullOrWhiteSpace(orgId))
                 throw new InvalidOperationException("A media resource organization is required.");
@@ -74,7 +75,7 @@ namespace LagoVista.MediaServices.CloudRepos
                 if (!acquired)
                     throw new InvalidOperationException("The media library is being modified. Retry the operation.");
 
-                await action();
+                return await action();
             }
             catch (Exception ex)
             {
@@ -85,7 +86,12 @@ namespace LagoVista.MediaServices.CloudRepos
             {
                 if (acquired)
                 {
-                    try { await _cacheProvider.ReleaseLockAsync(key, token); }
+                    try
+                    {
+                        if (!await _cacheProvider.ReleaseLockAsync(key, token))
+                            _logger.AddCustomEvent(LogLevel.Error, "MediaResourceHierarchyLockRelease",
+                                "The hierarchy lock token was no longer owned at release.", orgId.ToKVP("organizationId"));
+                    }
                     catch (Exception ex)
                     {
                         _logger.AddCustomEvent(LogLevel.Error, "MediaResourceHierarchyLockRelease", ex.Message, orgId.ToKVP("organizationId"));
@@ -135,9 +141,9 @@ namespace LagoVista.MediaServices.CloudRepos
             }
         }
 
-        private Task SaveResourceAsync(MediaResource resource, bool allowCreate)
+        private async Task SaveResourceAsync(MediaResource resource, bool allowCreate)
         {
-            return WithHierarchyLockAsync(resource.OwnerOrganization?.Id, async () =>
+            var change = await WithHierarchyLockAsync(resource.OwnerOrganization?.Id, async () =>
             {
                 var previous = await GetDocumentAsync(resource.Id, null, false);
                 if (previous == null)
@@ -146,8 +152,7 @@ namespace LagoVista.MediaServices.CloudRepos
                         throw new InvalidOperationException("The media resource no longer exists.");
                     await ValidateHierarchyAsync(resource, null);
                     await CreateDocumentAsync(resource);
-                    await PublishResourceChangedAsync(null, resource);
-                    return;
+                    return MediaResourceChangedNotification.Create(null, resource);
                 }
 
                 if (previous.IsDeleted == true)
@@ -156,16 +161,16 @@ namespace LagoVista.MediaServices.CloudRepos
                 await ValidateHierarchyAsync(resource, previous);
                 var hierarchyEdit = previous.IsFolder || previous.ParentFolder != null || resource.ParentFolder != null;
                 await UpsertDocumentAsync(resource, checkEtag: hierarchyEdit);
-                await PublishResourceChangedAsync(previous, resource);
+                return MediaResourceChangedNotification.Create(previous, resource);
             });
+            await PublishResourceChangedAsync(change);
         }
 
         // All record mutation paths (REST, MCP, worker and direct repo callers)
         // publish here once, after successful persistence. A library entity channel
         // avoids broadcasting private metadata to an entire organization.
-        private async Task PublishResourceChangedAsync(MediaResource previous, MediaResource current)
+        private async Task PublishResourceChangedAsync(MediaResourceChangedNotification change)
         {
-            var change = MediaResourceChangedNotification.Create(previous, current);
             var libraries = new[] { change.LibraryId, change.PreviousLibraryId }
                 .Where(id => !String.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase);
             foreach (var libraryId in libraries)
@@ -322,7 +327,7 @@ namespace LagoVista.MediaServices.CloudRepos
             if (existing == null || existing.IsDeleted == true)
                 throw new InvalidOperationException("The media resource no longer exists.");
 
-            await WithHierarchyLockAsync(existing.OwnerOrganization?.Id, async () =>
+            var change = await WithHierarchyLockAsync(existing.OwnerOrganization?.Id, async () =>
             {
                 var current = await GetDocumentAsync(id, null, false);
                 if (current == null || current.IsDeleted == true)
@@ -339,8 +344,9 @@ namespace LagoVista.MediaServices.CloudRepos
                 }
 
                 await DeleteDocumentAsync(id);
-                await PublishResourceChangedAsync(current, null);
+                return MediaResourceChangedNotification.Create(current, null);
             });
+            await PublishResourceChangedAsync(change);
         }
 
         public Task<InvokeResult<string>> GetMediaReadUrlAsync(string blobReferenceName, string org, System.Threading.CancellationToken cancellationToken = default)
@@ -397,7 +403,7 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public Task<ListResponse<MediaResourceSummary>> GetResourcesForLibraryAsync(string orgId, string libraryId, ListRequest listRequest)
         {
-            return base.QuerySummaryAsync<MediaResourceSummary, MediaResource>(qry => (qry.IsPublic == true || qry.OwnerOrganization.Id == orgId) && qry.MediaLibrary.Id == libraryId, med => med.Name, listRequest);
+            return base.QuerySummaryAsync<MediaResourceSummary, MediaResource>(qry => (qry.IsPublic == true || qry.OwnerOrganization.Id == orgId) && qry.MediaLibrary.Id == libraryId && (qry.ResourceType == null || qry.ResourceType.Id != MediaResource.DeviceResourceTypes_Folder), med => med.Name, listRequest);
         }
 
         public Task<ListResponse<MediaResourceSummary>> GetImmediateChildrenAsync(string orgId, string libraryId, string parentFolderId, ListRequest listRequest)
@@ -417,7 +423,7 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public Task<ListResponse<MediaResourceSummary>> GetResourcesForMediaTypeKeyLibrary(string orgId, string mediaTypeKey, ListRequest listRequest)
         {
-            return base.QuerySummaryAsync<MediaResourceSummary, MediaResource>(qry => (qry.IsPublic == true || qry.OwnerOrganization.Id == orgId) && qry.MediaTypeKey == mediaTypeKey, med => med.Name, listRequest);
+            return base.QuerySummaryAsync<MediaResourceSummary, MediaResource>(qry => (qry.IsPublic == true || qry.OwnerOrganization.Id == orgId) && qry.MediaTypeKey == mediaTypeKey && (qry.ResourceType == null || qry.ResourceType.Id != MediaResource.DeviceResourceTypes_Folder), med => med.Name, listRequest);
         }
 
         public async Task DeleteMediaAsync(string blobReferenceName, string orgId)
@@ -436,7 +442,7 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public Task<ListResponse<MediaResourceSummary>> GetResourcesAsync(string orgId, ListRequest listRequest)
         {
-            return QuerySummaryAsync<MediaResourceSummary, MediaResource>(qry => qry.OwnerOrganization.Id == orgId, qry => qry.Name, listRequest);
+            return QuerySummaryAsync<MediaResourceSummary, MediaResource>(qry => qry.OwnerOrganization.Id == orgId && (qry.ResourceType == null || qry.ResourceType.Id != MediaResource.DeviceResourceTypes_Folder), qry => qry.Name, listRequest);
         }
     }
 }
