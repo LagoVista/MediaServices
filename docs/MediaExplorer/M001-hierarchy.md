@@ -17,3 +17,7 @@ Acceptance: tests for root/empty/deep hierarchy, invalid parents, cross-org/libr
 
 ## Post-implementation review
 See [Session 1 closeout](SESSION-001-CLOSEOUT.md) for required corrections and remaining release/runtime acceptance gates. Original evidence above is retained.
+
+## Closeout execution — 2026-12-02
+- Source correction 9bfddd67694f64122453fffbc35b12f50c4e250c: capture committed notification under token lock, publish after release; log false release result; preserve authorized metadata/visibility and original URL on organizational edits. Flat lists exclude folder type at storage.
+- Tests 48ff9f9077787d9a1da2de87f4e91adff82b6a68: 121/121, 29.51s, execution 1d54f85b58e84041be28045232edc8e7, receipt f44a2cbe4aff0e422064e3a8535006057ed13d4afec7aae9e856a9313ea5464b. Final 5127e16cf209f199326a8e72ffded13ec1d6a7f8: 125/125, 31.80s, execution 4c03672c26b547d79ae8c9ac377bef07, receipt f120784d0138341fb8182774fbc58c1abeb82ed85c84ab673ffdb794acff2ce1. Rename/move/combined edit and unauthorized change covered; simulated lock and persistence only. Actual lock expiry/conflicts, write durations and DEV mutation proof outstanding.

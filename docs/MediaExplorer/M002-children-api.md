@@ -17,3 +17,7 @@ Acceptance: root/nested/empty queries, paging and cross-org authorization tests;
 
 ## Post-implementation review
 See [Session 1 closeout](SESSION-001-CLOSEOUT.md) for required corrections and remaining release/runtime acceptance gates. Original evidence above is retained.
+
+## Closeout execution — 2026-12-02
+- Legacy org, library and media-type flat queries now filter out folders in storage; nested media remains visible. Audited shared service, ui-media-tools composition/production workbenches, ui-media-controls picker, ui-modals image library, and server gallery (uses flat library query). Regression 125/125 at 5127e16cf209f199326a8e72ffded13ec1d6a7f8, 31.80s, execution 4c03672c26b547d79ae8c9ac377bef07. No UI changes.
+- DEV scenarios added at 2aa10363e66b8172056b5999ed502002edcd27c6; catalog validates, but authenticated runner fails before first request with AUTH001 Invalid Credentials at jwt-acquisition. No new contracts or shared package published; runtime query/paging proof remains open. Header names are x-pageindex/x-pagesize (standard ListRequest).
