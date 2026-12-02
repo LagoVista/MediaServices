@@ -1,3 +1,4 @@
+using LagoVista.CloudStorage;
 using LagoVista.CloudStorage.DocumentDB;
 using LagoVista.CloudStorage.Interfaces;
 using LagoVista.Core.Interfaces;
@@ -65,7 +66,7 @@ namespace LagoVista.MediaServices.MediaTests
             var parent = Folder("parent");
             var folder = Folder("child", parent.ToEntityHeader());
             var summary = folder.CreateSummary();
-            Assert.AreEqual(parent.Id, summary.ParentFolder.Id);
+            Assert.AreEqual(parent.Id.ToString(), summary.ParentFolder.Id);
             Assert.IsNull(summary.DownloadPath);
             Assert.IsTrue(string.IsNullOrEmpty(summary.ExternalUrl));
             Assert.IsNull(parent.CreateSummary().ParentFolder);
@@ -75,7 +76,7 @@ namespace LagoVista.MediaServices.MediaTests
             folder.History.Add(new MediaResourceHistory());
             folder.Validate(validation);
             Assert.IsFalse(validation.Successful);
-            Assert.ThrowsException<InvalidOperationException>(() => folder.SetContentType("image/png"));
+            Assert.ThrowsExactly<InvalidOperationException>(() => folder.SetContentType("image/png"));
         }
 
         [TestMethod]
@@ -84,16 +85,16 @@ namespace LagoVista.MediaServices.MediaTests
             var (repo, storage, records) = CreateRepo();
             var parent = Folder("parent");
             var child = Folder("child", parent.ToEntityHeader());
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(child));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(child));
             records[parent.Id] = parent;
             parent.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Picture);
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(child));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(child));
             parent.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Folder);
             parent.MediaLibrary = EntityHeader.Create("other-library", "Other");
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(child));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(child));
             parent.MediaLibrary = Library;
             parent.OwnerOrganization = EntityHeader.Create("other-org", "Other");
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(child));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.AddMediaResourceRecordAsync(child));
             storage.Verify(s => s.CreateDocumentAsync(It.IsAny<MediaResource>()), Times.Never);
         }
 
@@ -109,8 +110,8 @@ namespace LagoVista.MediaServices.MediaTests
             records[grandchild.Id] = grandchild;
             var self = Folder("root", root.ToEntityHeader());
             var cycle = Folder("root", grandchild.ToEntityHeader());
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => repo.UpdateMediaResourceRecordAsync(self));
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => repo.UpdateMediaResourceRecordAsync(cycle));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.UpdateMediaResourceRecordAsync(self));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.UpdateMediaResourceRecordAsync(cycle));
             storage.Verify(s => s.UpsertDocumentAsync(It.IsAny<MediaResource>(), It.IsAny<string>()), Times.Never);
         }
 
@@ -133,12 +134,12 @@ namespace LagoVista.MediaServices.MediaTests
                     ListResponse<MediaResource>.Create(request, all.Where(query.Compile()).OrderBy(sort.Compile())
                         .Skip((request.PageIndex - 1) * request.PageSize).Take(request.PageSize)));
             var roots = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, null, ListRequest.Create(1, 10));
-            CollectionAssert.AreEqual(new[] { root.Id }, roots.Model.Select(item => item.Id).ToArray());
+            CollectionAssert.AreEqual(new[] { root.Id.ToString() }, roots.Model.Select(item => item.Id.ToString()).ToArray());
             var children = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, root.Id, ListRequest.Create(1, 1));
-            CollectionAssert.AreEqual(new[] { child.Id }, children.Model.Select(item => item.Id).ToArray());
+            CollectionAssert.AreEqual(new[] { child.Id.ToString() }, children.Model.Select(item => item.Id.ToString()).ToArray());
             Assert.IsTrue(children.Model.Single().CanExpand);
             var pageTwo = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, root.Id, ListRequest.Create(2, 1));
-            CollectionAssert.AreEqual(new[] { second.Id }, pageTwo.Model.Select(item => item.Id).ToArray());
+            CollectionAssert.AreEqual(new[] { second.Id.ToString() }, pageTwo.Model.Select(item => item.Id.ToString()).ToArray());
             var empty = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, grandchild.Id, ListRequest.Create(1, 10));
             Assert.IsFalse(empty.Model.Any());
         }
@@ -159,7 +160,7 @@ namespace LagoVista.MediaServices.MediaTests
                     Assert.AreEqual(1, request.PageSize);
                     return ListResponse<MediaResource>.Create(request, new[] { child }.Where(query.Compile()));
                 });
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => repo.DeleteMediaRecordAsync(root.Id));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.DeleteMediaRecordAsync(root.Id));
             storage.Verify(s => s.DeleteDocumentAsync<MediaResource>(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
     }
