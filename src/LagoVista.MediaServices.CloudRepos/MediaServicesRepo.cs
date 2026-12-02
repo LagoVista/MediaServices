@@ -25,11 +25,13 @@ namespace LagoVista.MediaServices.CloudRepos
         private readonly ILogger _logger;
         private readonly ICloudFileStorageClient _fileStorage;
         private readonly ICacheProvider _cacheProvider;
+        private readonly INotificationPublisher _notificationPublisher;
 
-        public MediaServicesRepo(ICloudFileStorageClient fileStorage, IDocumentCloudCachedServices services) : base(services)
+        public MediaServicesRepo(ICloudFileStorageClient fileStorage, IDocumentCloudCachedServices services, INotificationPublisher notificationPublisher) : base(services)
         {
             _logger = services.AdminLogger;
             _cacheProvider = services.CacheProvider ?? throw new ArgumentNullException(nameof(services.CacheProvider));
+            _notificationPublisher = notificationPublisher ?? throw new ArgumentNullException(nameof(notificationPublisher));
             _fileStorage = fileStorage ?? throw new ArgumentNullException(nameof(fileStorage));
         }
 
@@ -47,6 +49,7 @@ namespace LagoVista.MediaServices.CloudRepos
             {
                 await ValidateHierarchyAsync(resource, null);
                 await CreateDocumentAsync(resource);
+                await PublishResourceChangedAsync(null, resource);
             });
         }
 
@@ -143,6 +146,7 @@ namespace LagoVista.MediaServices.CloudRepos
                         throw new InvalidOperationException("The media resource no longer exists.");
                     await ValidateHierarchyAsync(resource, null);
                     await CreateDocumentAsync(resource);
+                    await PublishResourceChangedAsync(null, resource);
                     return;
                 }
 
@@ -152,7 +156,32 @@ namespace LagoVista.MediaServices.CloudRepos
                 await ValidateHierarchyAsync(resource, previous);
                 var hierarchyEdit = previous.IsFolder || previous.ParentFolder != null || resource.ParentFolder != null;
                 await UpsertDocumentAsync(resource, checkEtag: hierarchyEdit);
+                await PublishResourceChangedAsync(previous, resource);
             });
+        }
+
+        // All record mutation paths (REST, MCP, worker and direct repo callers)
+        // publish here once, after successful persistence. A library entity channel
+        // avoids broadcasting private metadata to an entire organization.
+        private async Task PublishResourceChangedAsync(MediaResource previous, MediaResource current)
+        {
+            var change = MediaResourceChangedNotification.Create(previous, current);
+            var libraries = new[] { change.LibraryId, change.PreviousLibraryId }
+                .Where(id => !String.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var libraryId in libraries)
+            {
+                try
+                {
+                    await _notificationPublisher.PublishAsync(Targets.WebSocket, Channels.Entity, libraryId,
+                        MediaResourceChangedNotification.MessageText, change);
+                }
+                catch (Exception ex)
+                {
+                    _logger.AddCustomEvent(LogLevel.Error, "MediaResourceChangedNotification_Publish",
+                        ex.Message, change.EventId.ToKVP("eventId"), change.ResourceId.ToKVP("resourceId"),
+                        libraryId.ToKVP("libraryId"));
+                }
+            }
         }
 
         public async Task<InvokeResult> AddMediaAsync(byte[] data, string orgId, string fileName, string contentType)
@@ -244,7 +273,7 @@ namespace LagoVista.MediaServices.CloudRepos
                     record.History.Add(history);
                 }
                 record.LastUpdatedDate = timeStamp;
-                await UpsertDocumentAsync(record);
+                await SaveResourceAsync(record, false);
             }
 
             return record;
@@ -281,7 +310,7 @@ namespace LagoVista.MediaServices.CloudRepos
                     record.History.Add(history);
                 }
                 record.LastUpdatedDate = timeStamp;
-                await UpsertDocumentAsync(record);
+                await SaveResourceAsync(record, false);
             }
 
             return record;
@@ -310,6 +339,7 @@ namespace LagoVista.MediaServices.CloudRepos
                 }
 
                 await DeleteDocumentAsync(id);
+                await PublishResourceChangedAsync(current, null);
             });
         }
 

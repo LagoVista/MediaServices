@@ -1206,7 +1206,9 @@ namespace LagoVista.MediaServices.Managers
                 mediaResource.History.Insert(0, history);
                 mediaResource.CurrentRevision = history.Id;
 
-                await _mediaRepo.AddMediaAsync(response.Result, org.Id, mediaResource.GetCurrentStorageReferenceName(), mediaResource.MimeType);
+                var stored = await _mediaRepo.AddMediaAsync(response.Result, org.Id, mediaResource.GetCurrentStorageReferenceName(), mediaResource.MimeType);
+                if (!stored.Successful)
+                    return InvokeResult<MediaResourceSummary>.FromInvokeResult(stored);
                 await _mediaRepo.UpdateMediaResourceRecordAsync(mediaResource);
                 var summary = mediaResource.CreateSummary();
                 GenerateDownloadLink(summary);
@@ -1266,7 +1268,9 @@ namespace LagoVista.MediaServices.Managers
                 mediaResource.History.Add(history);
                 mediaResource.CurrentRevision = history.Id;
 
-                await _mediaRepo.AddMediaAsync(response.Result, org.Id, mediaResource.GetCurrentStorageReferenceName(), mediaResource.MimeType);
+                var stored = await _mediaRepo.AddMediaAsync(response.Result, org.Id, mediaResource.GetCurrentStorageReferenceName(), mediaResource.MimeType);
+                if (!stored.Successful)
+                    return InvokeResult<MediaResourceSummary>.FromInvokeResult(stored);
                 await _mediaRepo.AddMediaResourceRecordAsync(mediaResource);
                 var summary = mediaResource.CreateSummary();
                 GenerateDownloadLink(summary);
@@ -1311,11 +1315,14 @@ namespace LagoVista.MediaServices.Managers
                 resource.History.Insert(0, history);
                 resource.CurrentRevision = history.Id;
 
-                await _mediaRepo.AddMediaAsync(response.Result, org.Id, resource.GetCurrentStorageReferenceName(), resource.MimeType);
+                var stored = await _mediaRepo.AddMediaAsync(response.Result, org.Id, resource.GetCurrentStorageReferenceName(), resource.MimeType);
+                if (!stored.Successful)
+                    return InvokeResult<MediaResourceSummary>.FromInvokeResult(stored);
 
                 resource.LastUpdatedDate = UtcTimestamp.Now;
                 resource.LastUpdatedBy = user;
 
+                await _mediaRepo.UpdateMediaResourceRecordAsync(resource);
                 var summary = resource.CreateSummary();
                 return InvokeResult<MediaResourceSummary>.Create(summary);
             }
@@ -1404,7 +1411,14 @@ namespace LagoVista.MediaServices.Managers
             await stream.CopyToAsync(ms);
 
             var bytes = ms.ToArray();
-            return await _mediaRepo.AddMediaAsync(bytes, org.Id, resource.GetCurrentStorageReferenceName(), resource.MimeType);
+            var stored = await _mediaRepo.AddMediaAsync(bytes, org.Id, resource.GetCurrentStorageReferenceName(), resource.MimeType);
+            if (!stored.Successful)
+                return stored;
+
+            resource.LastUpdatedDate = UtcTimestamp.Now;
+            resource.LastUpdatedBy = user;
+            await _mediaRepo.UpdateMediaResourceRecordAsync(resource);
+            return stored;
         }
     }
 }

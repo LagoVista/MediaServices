@@ -57,7 +57,7 @@ namespace LagoVista.MediaServices.MediaTests
             services.SetupGet(s => s.AdminLogger).Returns(Mock.Of<IAdminLogger>());
             services.SetupGet(s => s.DocumentStorageClientProvider).Returns(provider.Object);
             services.SetupGet(s => s.CacheProvider).Returns(cache.Object);
-            return (new MediaServicesRepo(Mock.Of<ICloudFileStorageClient>(), services.Object), storage, records);
+            return (new MediaServicesRepo(Mock.Of<ICloudFileStorageClient>(), services.Object, Mock.Of<INotificationPublisher>()), storage, records);
         }
 
         [TestMethod]
