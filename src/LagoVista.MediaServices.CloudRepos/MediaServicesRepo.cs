@@ -302,7 +302,7 @@ namespace LagoVista.MediaServices.CloudRepos
                 {
                     var children = await QuerySummaryAsync<MediaResourceSummary, MediaResource>(
                         item => item.ParentFolder != null && item.ParentFolder.Id == id,
-                        item => item.Id, ListRequest.Create(1, 1));
+                        item => item.Id, new ListRequest { PageIndex = 1, PageSize = 1, ShowDrafts = true });
                     if (!children.Successful)
                         throw new InvalidOperationException("Could not check whether the folder is empty.");
                     if (children.Model.Any())
