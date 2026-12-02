@@ -48,6 +48,8 @@ namespace LagoVista.MediaServices.Models
         Audio,
         [EnumLabel(MediaResource.DeviceResourceTypes_RawVideo, MediaServicesResources.Names.MediaResourceType_RawVideo, typeof(Resources.MediaServicesResources))]
         RawVideo,
+        [EnumLabel(MediaResource.DeviceResourceTypes_Folder, MediaServicesResources.Names.MediaResourceType_Folder, typeof(Resources.MediaServicesResources))]
+        Folder,
     }
 
     public enum MediaResourceStorageType
@@ -115,6 +117,7 @@ namespace LagoVista.MediaServices.Models
         public const string DeviceResourceTypes_Content = "content";
         public const string DeviceResourceTypes_CompressedFile = "zip";
         public const string DeviceResourceTypes_RawVideo = "rawvideo";
+        public const string DeviceResourceTypes_Folder = "folder";
 
         public const string DetailsRow = "detailsrow";
 
@@ -205,8 +208,12 @@ namespace LagoVista.MediaServices.Models
         [FormField(LabelResource: MediaServicesResources.Names.MediaResource_MediaLibrary, EntityHeaderPickerUrl: "/api/media/libraries", FieldType: FieldTypes.EntityHeaderPicker, IsRequired: false, IsUserEditable: true, ResourceType: typeof(MediaServicesResources))]
         public EntityHeader MediaLibrary { get; set; }
 
+        public EntityHeader ParentFolder { get; set; }
+
         [FormField(LabelResource: MediaServicesResources.Names.MediaResources_ResourceType, WaterMark: MediaServicesResources.Names.MediaResources_ResourceType_Select, HelpResource: Resources.MediaServicesResources.Names.MediaResource_ResourceType_Help, IsRequired: true, EnumType: typeof(MediaResourceTypes), FieldType: FieldTypes.Picker, ResourceType: typeof(MediaServicesResources))]
         public EntityHeader<MediaResourceTypes> ResourceType { get; set; }
+
+        public bool IsFolder => ResourceType?.Value == MediaResourceTypes.Folder;
 
 
         [FormField(LabelResource: MediaServicesResources.Names.MediaResource_Width, ParentRowName: DetailsRow, ParentRowIndex: 3, FieldType: FieldTypes.Integer, IsUserEditable: false, ResourceType: typeof(MediaServicesResources))]
@@ -225,7 +232,7 @@ namespace LagoVista.MediaServices.Models
         [FormField(LabelResource: MediaServicesResources.Names.MediaResource_OriginalSource, FieldType: FieldTypes.WebLink, IsUserEditable:false, ResourceType: typeof(MediaServicesResources))]
         public string OriginalUrl { get; set; }
 
-        public string DownloadPath { get => $"/api/media/resource/{OwnerOrganization.Id}/{Id}/download"; }
+        public string DownloadPath { get => IsFolder ? null : $"/api/media/resource/{OwnerOrganization.Id}/{Id}/download"; }
 
         public string StorageReferenceName { get; set; }
 
@@ -403,6 +410,7 @@ namespace LagoVista.MediaServices.Models
                 ContentSize = ContentSize,
                 ThumbnailUrl = ThumbnailUrl,
                 MediaLibrary = MediaLibrary,
+                ParentFolder = ParentFolder,
                 DurationSeconds = DurationSeconds,
                 ExternalUrl = ExternalUrl,
                 Link = ExternalUrl,
@@ -414,7 +422,7 @@ namespace LagoVista.MediaServices.Models
 
             summary.Populate(this);
 
-            if(String.IsNullOrEmpty(summary.ExternalUrl))
+            if(!IsFolder && String.IsNullOrEmpty(summary.ExternalUrl))
             {
                 summary.ExternalUrl = $"/api/media/resource/{this.OwnerOrganization.Id}/{this.Id}/download";
                 summary.Link = summary.ExternalUrl;
@@ -426,6 +434,19 @@ namespace LagoVista.MediaServices.Models
         [CustomValidator]
         public void Validate(ValidationResult result)
         {
+            if (IsFolder)
+            {
+                if (String.IsNullOrWhiteSpace(MediaLibrary?.Id))
+                    result.AddUserError("A folder must belong to a media library.");
+                if (IsFileUpload || !String.IsNullOrWhiteSpace(FileName) || !String.IsNullOrWhiteSpace(MimeType) ||
+                    !String.IsNullOrWhiteSpace(StorageReferenceName) || !String.IsNullOrWhiteSpace(ExternalUrl) ||
+                    !String.IsNullOrWhiteSpace(ThumbnailStorageReferenceName) || !String.IsNullOrWhiteSpace(ThumbnailUrl) ||
+                    !String.IsNullOrWhiteSpace(CurrentRevision) || !String.IsNullOrWhiteSpace(PendingRevision) ||
+                    ContentSize.HasValue || (History?.Count ?? 0) > 0 || (ExternalAssets?.Count ?? 0) > 0)
+                    result.AddUserError("Folders cannot contain media bytes, links or revisions.");
+                return;
+            }
+
             if (IsFileUpload)
             {
                 ExternalUrl = String.Empty;
@@ -548,6 +569,7 @@ namespace LagoVista.MediaServices.Models
         public string Link { get; set; }
 
         public EntityHeader MediaLibrary { get; set; }
+        public EntityHeader ParentFolder { get; set; }
         public string ThumbnailUrl { get; set; }
         public double? DurationSeconds { get; set; }
         public string DownloadPath { get; set; }

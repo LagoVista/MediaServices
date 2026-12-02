@@ -355,6 +355,8 @@ namespace LagoVista.MediaServices.Models.Resources
         public static string MediaResourceType_Picture { get { return GetResourceString("MediaResourceType_Picture"); } }
 //Resources:MediaServicesResources:MediaResourceType_RawVideo
         public static string MediaResourceType_RawVideo { get { return GetResourceString("MediaResourceType_RawVideo"); } }
+//Resources:MediaServicesResources:MediaResourceType_Folder
+        public static string MediaResourceType_Folder { get { return GetResourceString("MediaResourceType_Folder"); } }
 //Resources:MediaServicesResources:MediaResourceType_Specification
         public static string MediaResourceType_Specification { get { return GetResourceString("MediaResourceType_Specification"); } }
 //Resources:MediaServicesResources:MediaResourceType_UserGuide
@@ -901,6 +903,7 @@ namespace LagoVista.MediaServices.Models.Resources
             public const string MediaResourceType_PartsList = "MediaResourceType_PartsList";
             public const string MediaResourceType_Picture = "MediaResourceType_Picture";
             public const string MediaResourceType_RawVideo = "MediaResourceType_RawVideo";
+            public const string MediaResourceType_Folder = "MediaResourceType_Folder";
             public const string MediaResourceType_Specification = "MediaResourceType_Specification";
             public const string MediaResourceType_UserGuide = "MediaResourceType_UserGuide";
             public const string MediaResourceType_Video = "MediaResourceType_Video";

@@ -62,7 +62,10 @@ namespace LagoVista.MediaServices.Managers
                 resource.MediaLibrary.Text = library.Name;
             }
 
-            resource.SetContentType(resource.FileName);
+            if (resource.IsFolder)
+                resource.IsFileUpload = false;
+            else
+                resource.SetContentType(resource.FileName);
 
             await AuthorizeAsync(resource, AuthorizeActions.Create, user, org);
             ValidationCheck(resource, Actions.Create);

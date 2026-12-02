@@ -1024,6 +1024,9 @@
   <data name="MediaResourceType_RawVideo" xml:space="preserve">
     <value>Raw Video</value>
   </data>
+  <data name="MediaResourceType_Folder" xml:space="preserve">
+    <value>Folder</value>
+  </data>
   <data name="VideoProductionProvider_QualityStandard" xml:space="preserve">
     <value>Standard</value>
   </data>
