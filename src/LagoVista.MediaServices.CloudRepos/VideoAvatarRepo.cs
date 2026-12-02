@@ -179,6 +179,7 @@ namespace LagoVista.MediaServices.CloudRepos
         {
             target.Name = source.Name;
             target.Key = source.Key;
+            target.Category = source.Category;
             target.IsDefault = source.IsDefault;
             target.Icon = source.Icon;
             target.Description = source.Description;
