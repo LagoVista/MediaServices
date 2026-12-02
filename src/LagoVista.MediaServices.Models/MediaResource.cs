@@ -288,6 +288,9 @@ namespace LagoVista.MediaServices.Models
 
         public void SetContentType(string contentType, string id = "")
         {
+            if (IsFolder)
+                throw new InvalidOperationException("Folders cannot contain media bytes.");
+
             if (string.IsNullOrEmpty(contentType))
                 throw new ArgumentNullException(nameof(contentType));
 

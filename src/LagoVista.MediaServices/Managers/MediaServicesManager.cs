@@ -48,6 +48,25 @@ namespace LagoVista.MediaServices.Managers
             _categoryManager = categoryManager ?? throw new ArgumentNullException(nameof(categoryManager));
         }
 
+        private async Task ValidateFolderDestinationAsync(MediaResource resource, EntityHeader org, EntityHeader user)
+        {
+            if (resource.OwnerOrganization?.Id != org.Id || String.IsNullOrWhiteSpace(resource.MediaLibrary?.Id))
+                throw new NotAuthorizedException("A folder or nested resource must belong to the active organization and a media library.");
+
+            var library = await _libraryRepo.GetMediaLibraryAsync(resource.MediaLibrary.Id);
+            if (library == null || library.OwnerOrganization?.Id != org.Id)
+                throw new NotAuthorizedException("The selected media library does not belong to the active organization.");
+            await AuthorizeAsync(library, AuthorizeActions.Read, user, org);
+            resource.MediaLibrary = library.ToEntityHeader();
+
+            if (resource.ParentFolder == null) return;
+            var parent = await _mediaRepo.TryGetMediaResourceRecordAsync(resource.ParentFolder.Id);
+            if (parent == null || parent.IsDeleted == true || !parent.IsFolder ||
+                parent.OwnerOrganization?.Id != org.Id || parent.MediaLibrary?.Id != library.Id)
+                throw new InvalidOperationException("The parent must be an existing folder in the same organization and media library.");
+            await AuthorizeAsync(parent, AuthorizeActions.Read, user, org);
+        }
+
         private void GenerateDownloadLink(MediaResourceSummary summary)
         {
             if(!String.IsNullOrEmpty(summary.Link))
@@ -56,7 +75,11 @@ namespace LagoVista.MediaServices.Managers
 
         public async Task<InvokeResult<MediaResourceSummary>> AddMediaResourceRecordAsync(MediaResource resource, EntityHeader org, EntityHeader user)
         {
-            if (resource.MediaLibrary != null && String.IsNullOrEmpty(resource.MediaLibrary.Text))
+            if (resource.IsFolder || resource.ParentFolder != null)
+            {
+                await ValidateFolderDestinationAsync(resource, org, user);
+            }
+            else if (resource.MediaLibrary != null && String.IsNullOrEmpty(resource.MediaLibrary.Text))
             {
                 var library = await _libraryRepo.GetMediaLibraryAsync(resource.MediaLibrary.Id);
                 resource.MediaLibrary.Text = library.Name;
@@ -141,6 +164,8 @@ namespace LagoVista.MediaServices.Managers
             }
 
             var resource = await _mediaRepo.GetMediaResourceRecordAsync(id);
+            if (resource.IsFolder)
+                return InvokeResult<MediaResource>.FromError("Folders cannot contain media bytes.");
             var originalWidth = resource.Width;
             var originalHeight = resource.Height;
 
@@ -312,6 +337,8 @@ namespace LagoVista.MediaServices.Managers
             else
             {
                 await AuthorizeAsync(mediaResource, AuthorizeActions.Update, user, org);
+                if (mediaResource.IsFolder)
+                    return InvokeResult<MediaResource>.FromError("Folders cannot contain media bytes.");
                 mediaResource.LastUpdatedDate = timeStamp;
                 mediaResource.LastUpdatedBy = user;
                 mediaResource.IsPublic = isPublic;
@@ -439,6 +466,8 @@ namespace LagoVista.MediaServices.Managers
         {
             var mediaResource = await _mediaRepo.GetMediaResourceRecordAsync(id);
             await AuthorizeAsync(mediaResource, AuthorizeActions.Update, user, org);
+            if (mediaResource.IsFolder)
+                return InvokeResult<MediaResource>.FromError("Folders cannot have revisions.");
             
             mediaResource.LastUpdatedDate = UtcTimestamp.Now;
             mediaResource.LastUpdatedBy = user;
@@ -732,6 +761,8 @@ namespace LagoVista.MediaServices.Managers
             if (!resource.IsPublic && org.Id != resource.OwnerOrganization.Id)
                 throw new NotAuthorizedException("Not authorized to download image resource.");
 
+            if (resource.IsFolder)
+                throw new RecordNotFoundException("Media File Contents", id);
             var mediaItem = await _mediaRepo.GetMediaAsync(resource.GetCurrentStorageReferenceName(), org.Id);
             if (!mediaItem.Successful)
             {
@@ -807,6 +838,9 @@ namespace LagoVista.MediaServices.Managers
                 await AuthorizeAsync(resource, AuthorizeActions.Read, authenticatedUser, authenticatedOrg);
             }
 
+            if (resource.IsFolder)
+                throw new RecordNotFoundException("Media File Contents", id);
+
             response.LastModified = resource.LastUpdatedDate;
             response.Timings.Add(new ResultTiming() { Key = "GetMediaResourceRecord", Ms = stopWatch.Elapsed.TotalMilliseconds });
 
@@ -858,6 +892,8 @@ namespace LagoVista.MediaServices.Managers
 
             await AuthorizeAsync(resource, AuthorizeActions.Read, user, org);
 
+            if (resource.IsFolder)
+                return InvokeResult<ImmutableMediaRevision>.FromError("Folders cannot have revisions.");
             var revision = resource.History?.FirstOrDefault(rev => rev.Id == revisionId);
             if (revision == null)
                 return InvokeResult<ImmutableMediaRevision>.FromError($"Could not find media revision '{revisionId}' on resource '{id}'.");
@@ -977,6 +1013,8 @@ namespace LagoVista.MediaServices.Managers
 
             await AuthorizeAsync(resource, AuthorizeActions.Read, user, org);
 
+            if (resource.IsFolder)
+                return InvokeResult<ImmutableMediaReadLease>.FromError("Folders cannot have revisions.");
             var revision = resource.History?.FirstOrDefault(rev => rev.Id == revisionId);
             if (revision == null)
                 return InvokeResult<ImmutableMediaReadLease>.FromError($"Could not find media revision '{revisionId}' on resource '{id}'.");
@@ -1054,8 +1092,40 @@ namespace LagoVista.MediaServices.Managers
 
         public async Task<InvokeResult<MediaResourceSummary>> UpdateMediaResourceRecordAsync(MediaResource resource, EntityHeader org, EntityHeader user)
         {
-            await AuthorizeAsync(resource, AuthorizeActions.Update, user, org);
-            ValidationCheck(resource, Actions.Create);
+            var existing = await _mediaRepo.GetMediaResourceRecordAsync(resource.Id);
+            await AuthorizeAsync(existing, AuthorizeActions.Update, user, org);
+
+            if (existing.OwnerOrganization?.Id != resource.OwnerOrganization?.Id || existing.IsFolder != resource.IsFolder)
+                return InvokeResult<MediaResourceSummary>.FromError("The resource organization and folder type cannot be changed.");
+
+            if (existing.IsFolder || existing.ParentFolder != null || resource.ParentFolder != null)
+            {
+                if (existing.MediaLibrary?.Id != resource.MediaLibrary?.Id)
+                    return InvokeResult<MediaResourceSummary>.FromError("Moving resources between libraries is not supported.");
+                await ValidateFolderDestinationAsync(resource, org, user);
+            }
+
+            if (existing.IsFolder || existing.ParentFolder?.Id != resource.ParentFolder?.Id || existing.Name != resource.Name)
+            {
+                // Organizational changes never replace immutable media identity or revision data.
+                resource.Key = existing.Key;
+                resource.FileName = existing.FileName;
+                resource.MimeType = existing.MimeType;
+                resource.StorageReferenceName = existing.StorageReferenceName;
+                resource.ThumbnailStorageReferenceName = existing.ThumbnailStorageReferenceName;
+                resource.ThumbnailUrl = existing.ThumbnailUrl;
+                resource.History = existing.History;
+                resource.CurrentRevision = existing.CurrentRevision;
+                resource.PendingRevision = existing.PendingRevision;
+                resource.ExternalUrl = existing.ExternalUrl;
+                resource.ExternalAssets = existing.ExternalAssets;
+                resource.IsFileUpload = existing.IsFileUpload;
+                resource.ContentSize = existing.ContentSize;
+                resource.ContentSha256 = existing.ContentSha256;
+                resource.IsPublic = existing.IsPublic;
+            }
+
+            ValidationCheck(resource, Actions.Update);
 
             await _mediaRepo.UpdateMediaResourceRecordAsync(resource);
 
@@ -1065,6 +1135,9 @@ namespace LagoVista.MediaServices.Managers
         public async Task<InvokeResult<MediaResourceSummary>> UpdateGeneratedAudioAsync(string requestId, TextToSpeechRequest request, EntityHeader org, EntityHeader user)
         {
             var mediaResource = await _mediaRepo.GetMediaResourceRecordAsync(requestId);
+            await AuthorizeAsync(mediaResource, AuthorizeActions.Update, user, org);
+            if (mediaResource.IsFolder)
+                return InvokeResult<MediaResourceSummary>.FromError("Folders cannot have revisions.");
             var response = await _textSpeechService.GenerateAudio(request);
 
             if (response.Successful)
@@ -1169,12 +1242,16 @@ namespace LagoVista.MediaServices.Managers
 
         public async Task<InvokeResult<MediaResourceSummary>> UpdateAudioAsync(string resourceId, TextToSpeechRequest request, EntityHeader org, EntityHeader user)
         {
+            var resource = await _mediaRepo.GetMediaResourceRecordAsync(resourceId);
+            if (resource.OwnerOrganization.Id != org.Id)
+                throw new NotAuthorizedException("Org mismatch");
+            await AuthorizeAsync(resource, AuthorizeActions.Update, user, org);
+            if (resource.IsFolder)
+                return InvokeResult<MediaResourceSummary>.FromError("Folders cannot have revisions.");
+
             var response = await _textSpeechService.GenerateAudio(request);
             if (response.Successful)
             {
-                var resource = await _mediaRepo.GetMediaResourceRecordAsync(resourceId);
-                if (resource.OwnerOrganization.Id != org.Id)
-                    throw new NotAuthorizedException("Org mismatch");
 
                 resource.RegenerateStorageReferenceName();
 
@@ -1230,6 +1307,9 @@ namespace LagoVista.MediaServices.Managers
 
             var mediaResource = await _mediaRepo.GetMediaResourceRecordAsync(id);
             await AuthorizeAsync(mediaResource, AuthorizeActions.Create, userEntityHeader, orgEntityHeader);
+            if (mediaResource.IsFolder)
+                return InvokeResult<MediaResource>.FromError("Folder cloning is not supported.");
+            mediaResource.ParentFolder = null;
             mediaResource.Id = Guid.NewGuid().ToId();
             mediaResource.CreatedBy = userEntityHeader;
             mediaResource.LastUpdatedBy = userEntityHeader;
@@ -1268,6 +1348,9 @@ namespace LagoVista.MediaServices.Managers
             }
 
             await AuthorizeAsync(resource, AuthorizeActions.Update, user, org);
+
+            if (resource.IsFolder)
+                return InvokeResult.FromError("Folders cannot contain media bytes.");
 
             if (string.IsNullOrWhiteSpace(resource.StorageReferenceName))
             {
