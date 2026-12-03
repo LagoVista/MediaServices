@@ -1,8 +1,0 @@
-{
-  "profiles": {
-    "LagoVista.VideoAssembly.Worker": {
-      "commandName": "Project",
-      "commandLineArgs": "-- --request-url https://nuviotdev.blob.core.windows.net/video-processor-requests-c8ad4589f26842e7a1aefbaefc979c9b/videoassembly/1c5dd7754b7a495c9c4179f0cd65d062/bb4bf48c2ade4b66b87992f33c2f68e7.json?sv=2026-02-06&spr=https&st=2026-07-17T14%3A16%3A56Z&se=2026-07-17T15%3A21%3A56Z&sr=b&sp=r&sig=D%2FqEolUXfkUDy%2BBy0DPcgL%2BzOWk%2BSjKMyb2O3v8lQwY%3D"
-    }
-  }
-}
