@@ -69,8 +69,10 @@ namespace LagoVista.MediaServices.Managers
 
         private void GenerateDownloadLink(MediaResourceSummary summary)
         {
-            if(!String.IsNullOrEmpty(summary.Link))
-                summary.Link = $"{_appConfig.WebAddress.TrimEnd('/')}/{summary.Link.TrimStart('/')}";  
+            if (!String.IsNullOrEmpty(summary.Link) &&
+                !(Uri.TryCreate(summary.Link, UriKind.Absolute, out var absolute) &&
+                  (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps)))
+                summary.Link = $"{_appConfig.WebAddress.TrimEnd('/')}/{summary.Link.TrimStart('/')}";
         }
 
         public async Task<InvokeResult<MediaResourceSummary>> AddMediaResourceRecordAsync(MediaResource resource, EntityHeader org, EntityHeader user)

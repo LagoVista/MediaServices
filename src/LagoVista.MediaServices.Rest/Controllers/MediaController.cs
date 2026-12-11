@@ -367,7 +367,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
         /// <returns></returns>
         [AllowAnonymous]
         [HttpGet("/api/media/resource/{orgid}/{id}/download")]
-        public async Task<IActionResult> DownloadMedia(string orgid, string id)
+        public async Task<IActionResult> DownloadMedia(string orgid, string id, [FromQuery] bool inline = false)
         {
             var lastMod = String.Empty;
             if (!String.IsNullOrEmpty(Request.Headers["If-Modified-Since"]))
@@ -401,6 +401,10 @@ namespace LagoVista.MediaServices.Rest.Controllers
 
             Response.Headers[HeaderNames.CacheControl] = "no-cache"; // lets us make a request to the server to check the last modified date, but will cache locally.
             Response.Headers[HeaderNames.LastModified] = new[] { response.LastModified.ToDateTime().ToString("R") }; // Format RFC1123
+
+            // Keep ordinary downloads as attachments. Only verified PDF content may render inline.
+            if (inline && String.Equals(response.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
+                return File(ms, response.ContentType);
 
             return File(ms, response.ContentType, response.FileName);
         }
