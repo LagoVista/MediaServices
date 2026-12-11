@@ -249,6 +249,28 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public async Task NestedUploadWithoutLibraryDoesNotWriteMedia()
+        {
+            var repo = new Mock<IMediaServicesRepo>();
+            using (var stream = new MemoryStream(new byte[] { 1, 2, 3 }))
+            {
+                var result = await CreateManager(repo).AddResourceMediaToFolderAsync(
+                    NewMediaId, stream, "asset.mp4", "video/mp4", Org, User, "Asset", null, MediaId);
+                Assert.IsFalse(result.Successful);
+            }
+            repo.Verify(item => item.AddMediaAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [TestMethod]
+        public async Task NestedAudioWithoutLibraryIsRejectedBeforeGeneration()
+        {
+            var repo = new Mock<IMediaServicesRepo>();
+            await Assert.ThrowsExactlyAsync<NotAuthorizedException>(() => CreateManager(repo).GenerateAudioAsync(
+                new TextToSpeechRequest { ParentFolder = EntityHeader.Create(MediaId, "Folder") }, Org, User));
+            repo.Verify(item => item.AddMediaAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [TestMethod]
         public async Task ExistingRevisionDownloadUsesRevisionMetadata()
         {
             var bytes = new byte[] { 1, 2, 3 };

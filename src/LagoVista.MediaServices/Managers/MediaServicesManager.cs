@@ -311,8 +311,19 @@ namespace LagoVista.MediaServices.Managers
             }
         }
 
-        public async Task<InvokeResult<MediaResource>> AddResourceMediaAsync(String id, Stream stream, string fileName, string contentType, EntityHeader org, EntityHeader user, bool saveResourceRecord = false, bool isPublic = false, 
+        public Task<InvokeResult<MediaResource>> AddResourceMediaAsync(String id, Stream stream, string fileName, string contentType, EntityHeader org, EntityHeader user, bool saveResourceRecord = false, bool isPublic = false, 
             string license = "", string url = "", string responseId = "", string originalPrompt = "", string revisedPrompt = "", string entityTypeName = "", string entityFieldName = "", string size = "", string resourceName = "", ImageGenerationRequest imageGenerationRequest = null, string mediaLibraryId = "")
+        {
+            return AddResourceMediaCoreAsync(id, stream, fileName, contentType, org, user, saveResourceRecord, isPublic, license, url, responseId, originalPrompt, revisedPrompt, entityTypeName, entityTypeFieldName, size, resourceName, imageGenerationRequest, mediaLibraryId);
+        }
+
+        public Task<InvokeResult<MediaResource>> AddResourceMediaToFolderAsync(string id, Stream stream, string fileName, string contentType, EntityHeader org, EntityHeader user, string resourceName, string mediaLibraryId, string parentFolderId)
+        {
+            return AddResourceMediaCoreAsync(id, stream, fileName, contentType, org, user, saveResourceRecord: true, resourceName: resourceName, mediaLibraryId: mediaLibraryId, parentFolderId: parentFolderId);
+        }
+
+        private async Task<InvokeResult<MediaResource>> AddResourceMediaCoreAsync(String id, Stream stream, string fileName, string contentType, EntityHeader org, EntityHeader user, bool saveResourceRecord = false, bool isPublic = false, 
+            string license = "", string url = "", string responseId = "", string originalPrompt = "", string revisedPrompt = "", string entityTypeName = "", string entityFieldName = "", string size = "", string resourceName = "", ImageGenerationRequest imageGenerationRequest = null, string mediaLibraryId = "", string parentFolderId = null)
         {
             var timeStamp = UtcTimestamp.Now;
 
@@ -390,6 +401,19 @@ namespace LagoVista.MediaServices.Managers
             }
 
             await AuthorizeAsync(user, org, "addDeviceTypeResource", $"{{mediaItemId:'{id}'}}");
+
+            if (!String.IsNullOrWhiteSpace(parentFolderId))
+            {
+                if (String.IsNullOrWhiteSpace(mediaLibraryId))
+                    return InvokeResult<MediaResource>.FromError("A destination media library is required.");
+                if (mediaResource.ParentFolder != null && mediaResource.ParentFolder.Id != parentFolderId)
+                    return InvokeResult<MediaResource>.FromError("Use the move operation to change an existing resource's folder.");
+
+                mediaResource.ParentFolder = EntityHeader.Create(parentFolderId, "Folder");
+                await ValidateFolderDestinationAsync(mediaResource, org, user);
+                var parent = await _mediaRepo.GetMediaResourceRecordAsync(parentFolderId);
+                mediaResource.ParentFolder = parent.ToEntityHeader();
+            }
 
             // Also sets the blob reference name.
             mediaResource.SetContentType(contentType);
@@ -1237,6 +1261,15 @@ namespace LagoVista.MediaServices.Managers
         
         public async Task<InvokeResult<MediaResourceSummary>> GenerateAudioAsync(TextToSpeechRequest request, EntityHeader org, EntityHeader user)
         {
+            if (request.ParentFolder != null)
+            {
+                var destination = new MediaResource { OwnerOrganization = org, MediaLibrary = request.Library, ParentFolder = request.ParentFolder };
+                await ValidateFolderDestinationAsync(destination, org, user);
+                request.Library = destination.MediaLibrary;
+                var parent = await _mediaRepo.GetMediaResourceRecordAsync(request.ParentFolder.Id);
+                request.ParentFolder = parent.ToEntityHeader();
+            }
+
             var response = await _textSpeechService.GenerateAudio(request);
 
             if (response.Successful)
@@ -1260,6 +1293,7 @@ namespace LagoVista.MediaServices.Managers
                     ContentSize = response.Result.Length,
                     StorageReferenceName = $"{resourceId}.mp3",
                     MediaLibrary = request.Library,
+                    ParentFolder = request.ParentFolder,
                     TextGenerationRequest = request                   
                 };
 

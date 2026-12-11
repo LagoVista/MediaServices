@@ -252,7 +252,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
         [McpEndpoint("media-resource-image-upload", Description = "Upload media bytes to a resource; the returned populated record can be saved separately.", FamilyId = "media")]
         [Authorize]
         [HttpPost("/api/media/resources/{id}")]
-        public async Task<InvokeResult<MediaResource>> UploadMediaAsync(string id, IFormFile file, [FromForm] string name = null, [FromForm] string mediaLibraryId = null, bool saveresource = false)
+        public async Task<InvokeResult<MediaResource>> UploadMediaAsync(string id, IFormFile file, [FromForm] string name = null, [FromForm] string mediaLibraryId = null, bool saveresource = false, [FromForm] string parentFolderId = null)
         {
             if (file == null || file.Length == 0)
             {
@@ -261,6 +261,13 @@ namespace LagoVista.MediaServices.Rest.Controllers
 
             using (var strm = file.OpenReadStream())
             {
+                if (!String.IsNullOrWhiteSpace(parentFolderId))
+                {
+                    if (!saveresource)
+                        return InvokeResult<MediaResource>.FromError("A folder upload must save its resource record.");
+                    return await _mediaServicesManager.AddResourceMediaToFolderAsync(id, strm, file.FileName, file.ContentType, OrgEntityHeader, UserEntityHeader, name, mediaLibraryId, parentFolderId);
+                }
+
                 return await _mediaServicesManager.AddResourceMediaAsync(id, strm, file.FileName, file.ContentType, OrgEntityHeader, UserEntityHeader, saveresource, resourceName: name, mediaLibraryId: mediaLibraryId);
             }
         }

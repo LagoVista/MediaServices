@@ -60,6 +60,7 @@ namespace LagoVista.MediaServices.Models
         public string Name { get; set; }
 
         public EntityHeader Library { get; set; }
+        public EntityHeader ParentFolder { get; set; }
         public string Key { get; set; }
         public string Text { get; set; }
         public string Ssml { get; set; }
