@@ -116,6 +116,8 @@ namespace LagoVista.MediaServices.Models
             ResourceType: typeof(MediaServicesResources), IsUserEditable: true)]
         public EntityHeader MediaLibrary { get; set; }
 
+        public EntityHeader ParentFolder { get; set; }
+
         [FormField(LabelResource: MediaServicesResources.Names.ImageGenerationRequest_MediaResource,
             HelpResource: MediaServicesResources.Names.ImageGenerationRequest_MediaResource_Help,
             FieldType: FieldTypes.EntityHeaderPicker, ResourceType: typeof(MediaServicesResources), IsUserEditable: true)]

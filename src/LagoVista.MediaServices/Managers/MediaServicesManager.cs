@@ -67,6 +67,16 @@ namespace LagoVista.MediaServices.Managers
             await AuthorizeAsync(parent, AuthorizeActions.Read, user, org);
         }
 
+        public async Task ValidateImageGenerationDestinationAsync(EntityHeader library, EntityHeader parentFolder, EntityHeader org, EntityHeader user)
+        {
+            await ValidateFolderDestinationAsync(new MediaResource
+            {
+                OwnerOrganization = org,
+                MediaLibrary = library,
+                ParentFolder = parentFolder
+            }, org, user);
+        }
+
         private void GenerateDownloadLink(MediaResourceSummary summary)
         {
             if (!String.IsNullOrEmpty(summary.Link) &&
@@ -316,7 +326,7 @@ namespace LagoVista.MediaServices.Managers
         public Task<InvokeResult<MediaResource>> AddResourceMediaAsync(String id, Stream stream, string fileName, string contentType, EntityHeader org, EntityHeader user, bool saveResourceRecord = false, bool isPublic = false, 
             string license = "", string url = "", string responseId = "", string originalPrompt = "", string revisedPrompt = "", string entityTypeName = "", string entityFieldName = "", string size = "", string resourceName = "", ImageGenerationRequest imageGenerationRequest = null, string mediaLibraryId = "")
         {
-            return AddResourceMediaCoreAsync(id, stream, fileName, contentType, org, user, saveResourceRecord, isPublic, license, url, responseId, originalPrompt, revisedPrompt, entityTypeName, entityFieldName, size, resourceName, imageGenerationRequest, mediaLibraryId);
+            return AddResourceMediaCoreAsync(id, stream, fileName, contentType, org, user, saveResourceRecord, isPublic, license, url, responseId, originalPrompt, revisedPrompt, entityTypeName, entityFieldName, size, resourceName, imageGenerationRequest, mediaLibraryId, imageGenerationRequest?.ParentFolder?.Id);
         }
 
         public Task<InvokeResult<MediaResource>> AddResourceMediaToFolderAsync(string id, Stream stream, string fileName, string contentType, EntityHeader org, EntityHeader user, string resourceName, string mediaLibraryId, string parentFolderId)

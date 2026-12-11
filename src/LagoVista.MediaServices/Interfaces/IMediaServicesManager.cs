@@ -17,6 +17,7 @@ namespace LagoVista.MediaServices.Interfaces
     {
         Task<InvokeResult<MediaResource>> AddResourceMediaAsync(string id, Stream media, string name, string contentType, EntityHeader org, EntityHeader user, bool saveResourceRecord = false, bool isPublic = false, string license = "", string url = "", string responseId = "",
             string originalPrompt = "", string revisedPrompt = "", string entityTypeName = "", string entityTypeFieldName = "", string size = "", string resourceName = "", ImageGenerationRequest imageGenerationRequest = null, string mediaLibraryId = "");
+        Task ValidateImageGenerationDestinationAsync(EntityHeader library, EntityHeader parentFolder, EntityHeader org, EntityHeader user);
         Task<InvokeResult<MediaResource>> AddResourceMediaToFolderAsync(string id, Stream stream, string fileName, string contentType, EntityHeader org, EntityHeader user, string resourceName, string mediaLibraryId, string parentFolderId);
         Task<InvokeResult<MediaResource>> AddResourceMediaRevisionAsync(String id, Stream stream, string fileName, string contentType, EntityHeader org, EntityHeader user, bool saveResourceRecord = false, bool isPublic = false, string license = "", string Url = "", string responseId = "",
             string originalPrompt = "", string revisedPrompt = "", string size = "", ImageGenerationRequest imageGenerationRequest = null);
