@@ -69,12 +69,17 @@ namespace LagoVista.MediaServices.Managers
 
         public async Task ValidateImageGenerationDestinationAsync(EntityHeader library, EntityHeader parentFolder, EntityHeader org, EntityHeader user)
         {
-            await ValidateFolderDestinationAsync(new MediaResource
+            var resource = new MediaResource
             {
+                Id = Guid.NewGuid().ToId(),
                 OwnerOrganization = org,
+                CreatedBy = user,
                 MediaLibrary = library,
                 ParentFolder = parentFolder
-            }, org, user);
+            };
+            await ValidateFolderDestinationAsync(resource, org, user);
+            await AuthorizeAsync(resource, AuthorizeActions.Create, user, org);
+            await AuthorizeAsync(user, org, "addDeviceTypeResource", $"{{mediaItemId:'{resource.Id}'}}");
         }
 
         private void GenerateDownloadLink(MediaResourceSummary summary)
