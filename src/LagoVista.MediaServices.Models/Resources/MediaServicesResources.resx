@@ -931,6 +931,9 @@
   <data name="VideoComposition_Blocks" xml:space="preserve">
     <value>Video Blocks</value>
   </data>
+  <data name="VideoComposition_SocialMediaPosts" xml:space="preserve">
+    <value>Social Media Posts Created</value>
+  </data>
   <data name="VideoCompositionBlock_Title" xml:space="preserve">
     <value>Video Composition Block</value>
   </data>

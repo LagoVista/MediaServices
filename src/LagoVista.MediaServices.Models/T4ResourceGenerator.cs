@@ -431,6 +431,8 @@ namespace LagoVista.MediaServices.Models.Resources
         public static string VideoComposition_BackgroundMediaResource { get { return GetResourceString("VideoComposition_BackgroundMediaResource"); } }
 //Resources:MediaServicesResources:VideoComposition_Blocks
         public static string VideoComposition_Blocks { get { return GetResourceString("VideoComposition_Blocks"); } }
+ //Resources:MediaServicesResources:VideoComposition_SocialMediaPosts
+        public static string VideoComposition_SocialMediaPosts { get { return GetResourceString("VideoComposition_SocialMediaPosts"); } }
 //Resources:MediaServicesResources:VideoComposition_Description
         public static string VideoComposition_Description { get { return GetResourceString("VideoComposition_Description"); } }
 //Resources:MediaServicesResources:VideoComposition_ErrorMessage
@@ -951,6 +953,7 @@ namespace LagoVista.MediaServices.Models.Resources
             public const string VideoAvatarStatus_WaitingForProvider = "VideoAvatarStatus_WaitingForProvider";
             public const string VideoComposition_BackgroundMediaResource = "VideoComposition_BackgroundMediaResource";
             public const string VideoComposition_Blocks = "VideoComposition_Blocks";
+            public const string VideoComposition_SocialMediaPosts = "VideoComposition_SocialMediaPosts";
             public const string VideoComposition_Description = "VideoComposition_Description";
             public const string VideoComposition_ErrorMessage = "VideoComposition_ErrorMessage";
             public const string VideoComposition_Help = "VideoComposition_Help";

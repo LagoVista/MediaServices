@@ -399,6 +399,7 @@ namespace LagoVista.MediaServices.Models
             Status = EntityHeader<VideoCompositionStatus>.Create(VideoCompositionStatus.Draft);
             DefaultLocale = DefaultLocaleCode;
             AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
+            SocialMediaPosts = new List<VideoCompositionSocialMediaPostReference>();
             StatusChangedUtc = UtcTimestamp.Now;
         }
 
@@ -483,6 +484,9 @@ namespace LagoVista.MediaServices.Models
         public EntityHeader OutputMediaLibrary { get; set; }
 
         public EntityHeader PublishedVideoMediaResource { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.VideoComposition_SocialMediaPosts, FieldType: FieldTypes.ChildListInline, ChildListDisplayMembers: "post,locale,addedUtc", ChildListDisplayMember: nameof(VideoCompositionSocialMediaPostReference.Post), IsReferenceField: false, ResourceType: typeof(MediaServicesResources), IsUserEditable: false)]
+        public List<VideoCompositionSocialMediaPostReference> SocialMediaPosts { get; set; } = new List<VideoCompositionSocialMediaPostReference>();
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoComposition_Blocks, FieldType: FieldTypes.ChildListInline, ChildListDisplayMembers: "key,mediaResourceFileName,type,durationSeconds", ChildListDisplayMember: nameof(VideoCompositionBlock.Key), IsReferenceField: false, FactoryUrl: "/api/media/videocomposition/block/factory", ResourceType: typeof(MediaServicesResources), IsUserEditable: true)]
         public List<VideoCompositionBlock> Blocks { get; set; } = new List<VideoCompositionBlock>();
@@ -669,7 +673,8 @@ namespace LagoVista.MediaServices.Models
                 nameof(BackgroundAudioFadeOutSeconds),
                 nameof(LoopBackgroundAudio),
                 nameof(OutputMediaLibrary),
-                nameof(Blocks)
+                nameof(Blocks),
+                nameof(SocialMediaPosts)
             };
         }
 
@@ -1242,6 +1247,36 @@ namespace LagoVista.MediaServices.Models
         public string CompletedUtc { get; set; }
 
         public string ErrorMessage { get; set; }
+    }
+
+    /// <summary>
+    /// A lightweight reference from a composition to an independent Campaigns SocialMediaPost.
+    /// The post owns its content and lifecycle; this record only captures provenance on the composition.
+    /// </summary>
+    public class VideoCompositionSocialMediaPostReference
+    {
+        public EntityHeader Post { get; set; }
+
+        public string Locale { get; set; }
+
+        public string AddedUtc { get; set; }
+
+        public EntityHeader AddedBy { get; set; }
+    }
+
+    /// <summary>
+    /// Request to create a standalone social post from a media resource.
+    /// MediaServices owns the contract; a downstream module supplies the implementation.
+    /// </summary>
+    public class SocialMediaPostCreationRequest
+    {
+        public string Name { get; set; }
+
+        public string Content { get; set; }
+
+        public string Locale { get; set; }
+
+        public EntityHeader Media { get; set; }
     }
 
     [EntityDescription(MediaServicesDomain.MediaServices, MediaServicesResources.Names.VideoCompositions_Title, MediaServicesResources.Names.VideoComposition_Help, MediaServicesResources.Names.VideoComposition_Description,

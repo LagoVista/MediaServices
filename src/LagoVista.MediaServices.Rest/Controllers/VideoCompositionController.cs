@@ -119,6 +119,14 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _manager.UpdateVideoCompositionAsync(composition, OrgEntityHeader, UserEntityHeader);
         }
 
+        [McpEndpoint("video-composition-create-social-post", Description = "Create a standalone social media post from a completed video composition.", FamilyId = "media")]
+        [Authorize]
+        [HttpPost("/api/media/videocomposition/{id}/socialpost")]
+        public Task<InvokeResult<VideoCompositionSocialMediaPostReference>> CreateSocialMediaPostAsync(string id, [FromBody] SocialMediaPostCreationRequest request)
+        {
+            return _manager.CreateSocialMediaPostAsync(id, request, OrgEntityHeader, UserEntityHeader);
+        }
+
         [HttpPost("/api/media/videocomposition/{id}/assemble")]
         public Task<InvokeResult<VideoAssemblyPreparationResult>> PrepareAssemblyRequestAsync(string id, [FromQuery] double? thumbnailTimeSeconds = null, CancellationToken cancellationToken = default)
         {
