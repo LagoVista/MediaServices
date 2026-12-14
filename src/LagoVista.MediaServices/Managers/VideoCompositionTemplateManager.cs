@@ -246,8 +246,6 @@ namespace LagoVista.MediaServices.Managers
             template.Blocks = orderedBlocks;
         }
 
-        private async Task PublishVideoCompositionTemplateUpdatedAsync(VideoCompositionTemplate template)
-
         private async Task<string> ValidateBlockTemplateReferencesAsync(VideoCompositionTemplate template, EntityHeader org, EntityHeader user)
         {
             var compositionAspectRatio = template.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9;
@@ -270,6 +268,7 @@ namespace LagoVista.MediaServices.Managers
             return null;
         }
 
+        private async Task PublishVideoCompositionTemplateUpdatedAsync(VideoCompositionTemplate template)
         {
             await _notificationPublisher.PublishAsync(Targets.WebSocket, Channels.Entity, template.Id, "video-composition-template-updated", template);
             await _notificationPublisher.PublishAsync(Targets.WebSocket, Channels.Org, template.OwnerOrganization.Id, "video-composition-template-updated", template);
