@@ -106,6 +106,9 @@ namespace LagoVista.MediaServices.Managers
             var composition = await _repo.GetVideoCompositionAsync(compositionId);
             await AuthorizeAsync(composition, AuthorizeResult.AuthorizeActions.Update, user, org);
 
+            if (composition.Status?.Value != VideoCompositionStatus.Completed)
+                return InvokeResult<VideoCompositionSocialMediaPostReference>.FromError("The video composition must be completed before creating a social media post.");
+
             if (composition.OutputMediaResource == null || String.IsNullOrWhiteSpace(composition.OutputMediaResource.Id))
                 return InvokeResult<VideoCompositionSocialMediaPostReference>.FromError("Assemble the composition before creating a social media post.");
 
