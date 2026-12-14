@@ -114,14 +114,7 @@ namespace LagoVista.MediaServices.Models
         public List<VideoCompositionSlideContent> Slides { get; set; } = new List<VideoCompositionSlideContent>();
     }
 
-    public sealed class VideoCompositionSlideContent
-    {
-        public string Title { get; set; }
 
-        public List<string> BulletPoints { get; set; } = new List<string>();
-
-        public string NarrationScript { get; set; }
-    }
 
     public sealed class EntityVideoCompositionSummary
     {
