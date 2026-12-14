@@ -146,8 +146,6 @@ namespace LagoVista.MediaServices.Managers
                 DefaultLocale = !String.IsNullOrWhiteSpace(request.Locale)
                     ? request.Locale.Trim()
                     : (String.IsNullOrWhiteSpace(template.DefaultLocale) ? VideoComposition.DefaultLocaleCode : template.DefaultLocale),
-                SourceEntityProperty = request.SourceEntityProperty,
-                SourceDeliverableId = request.DeliverableId,
                 Title = content.Title,
                 Subtitle = content.Subtitle,
                 CallToAction = content.CallToAction,
