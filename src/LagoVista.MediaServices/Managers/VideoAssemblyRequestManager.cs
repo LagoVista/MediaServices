@@ -998,6 +998,20 @@ namespace LagoVista.MediaServices.Managers
                     return InvokeResult<List<VideoAssemblyBlock>>.FromError($"Content block '{block.Key}' must have an effective background media resource when it does not reference a source media resource.");
                 }
 
+                if (block.Type == VideoCompositionBlockType.ImageAudio &&
+                    (String.IsNullOrWhiteSpace(source?.ContentType) || !source.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return InvokeResult<List<VideoAssemblyBlock>>.FromError($"Image + Audio block '{block.Key}' must reference a JPEG, PNG or WebP image resource.");
+                }
+
+                var narrationAudioResult = block.Type == VideoCompositionBlockType.ImageAudio
+                    ? await ResolveNarrationAudioSourceAsync(block.AudioMediaResource, block.Key, org, user, cancellationToken)
+                    : InvokeResult<VideoAssemblySource>.Create(null);
+                if (!narrationAudioResult.Successful)
+                {
+                    return narrationAudioResult.ToInvokeResult<List<VideoAssemblyBlock>>();
+                }
+
                 var backgroundAudioResult = await ResolveOptionalAssemblySourceAsync(block.BackgroundAudioMediaResource, $"background audio for block '{block.Key}'", org, user, cancellationToken);
                 if (!backgroundAudioResult.Successful)
                 {
@@ -1027,10 +1041,36 @@ namespace LagoVista.MediaServices.Managers
                     });
                 }
 
+                var effectiveBlockAudio = narrationAudioResult.Result != null
+                    ? new VideoAssemblyAudio
+                    {
+                        Source = narrationAudioResult.Result,
+                        Volume = block.AudioVolume,
+                        FadeInSeconds = block.AudioFadeInSeconds,
+                        FadeOutSeconds = block.AudioFadeOutSeconds,
+                        Loop = false
+                    }
+                    : backgroundAudioResult.Result == null
+                        ? null
+                        : new VideoAssemblyAudio
+                        {
+                            Source = backgroundAudioResult.Result,
+                            Volume = block.BackgroundAudioVolume,
+                            FadeInSeconds = block.BackgroundAudioFadeInSeconds,
+                            FadeOutSeconds = block.BackgroundAudioFadeOutSeconds,
+                            Loop = block.LoopBackgroundAudio
+                        };
+
+                var effectiveBlockDuration = block.DurationSeconds;
+                if (block.Type == VideoCompositionBlockType.ImageAudio && !effectiveBlockDuration.HasValue)
+                {
+                    effectiveBlockDuration = narrationAudioResult.Result.DurationSeconds;
+                }
+
                 assemblyBlocks.Add(new VideoAssemblyBlock
                 {
                     Key = block.Key,
-                    Type = block.Type == VideoCompositionBlockType.Image ? VideoAssemblyBlockType.Image : VideoAssemblyBlockType.Video,
+                    Type = block.Type == VideoCompositionBlockType.Video ? VideoAssemblyBlockType.Video : VideoAssemblyBlockType.Image,
                     Source = source,
                     Background = backgroundSource,
                     PresenterLayout = source == null || backgroundSource == null
@@ -1041,18 +1081,9 @@ namespace LagoVista.MediaServices.Managers
                             PositionX = block.PresenterPositionX,
                             PositionY = block.PresenterPositionY
                         },
-                    BackgroundAudio = backgroundAudioResult.Result == null
-                        ? null
-                        : new VideoAssemblyAudio
-                        {
-                            Source = backgroundAudioResult.Result,
-                            Volume = block.BackgroundAudioVolume,
-                            FadeInSeconds = block.BackgroundAudioFadeInSeconds,
-                            FadeOutSeconds = block.BackgroundAudioFadeOutSeconds,
-                            Loop = block.LoopBackgroundAudio
-                        },
+                    BackgroundAudio = effectiveBlockAudio,
                     Images = images,
-                    DurationSeconds = block.DurationSeconds,
+                    DurationSeconds = effectiveBlockDuration,
                     FadeInSeconds = block.FadeInSeconds,
                     FadeOutSeconds = block.FadeOutSeconds,
                     Labels = (block.CompositionLabels ?? new List<VideoCompositionTextLabel>()).Select(label => CreateAssemblyLabel(composition, label)).ToList()
@@ -1060,6 +1091,44 @@ namespace LagoVista.MediaServices.Managers
             }
 
             return InvokeResult<List<VideoAssemblyBlock>>.Create(assemblyBlocks);
+        }
+
+        private async Task<InvokeResult<VideoAssemblySource>> ResolveNarrationAudioSourceAsync(EntityHeader mediaResourceHeader, string blockKey, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
+        {
+            if (mediaResourceHeader == null || String.IsNullOrWhiteSpace(mediaResourceHeader.Id))
+            {
+                return InvokeResult<VideoAssemblySource>.FromError($"Image + Audio block '{blockKey}' must reference a narration audio media resource.");
+            }
+
+            var mediaResource = await _mediaServicesManager.GetMediaResourceRecordAsync(mediaResourceHeader.Id, org, user);
+            if (mediaResource == null)
+            {
+                return InvokeResult<VideoAssemblySource>.FromError($"Could not find narration audio media resource '{mediaResourceHeader.Id}' for block '{blockKey}'.");
+            }
+
+            if (mediaResource.ResourceType?.Value != MediaResourceTypes.Audio)
+            {
+                return InvokeResult<VideoAssemblySource>.FromError($"Narration resource '{mediaResource.Name}' for Image + Audio block '{blockKey}' must be an Audio media resource.");
+            }
+
+            if (mediaResource.Status?.Value != MediaResourceStatus.Ready)
+            {
+                return InvokeResult<VideoAssemblySource>.FromError($"Narration audio resource '{mediaResource.Name}' for block '{blockKey}' is not ready.");
+            }
+
+            if (!mediaResource.DurationSeconds.HasValue || mediaResource.DurationSeconds.Value <= 0)
+            {
+                return InvokeResult<VideoAssemblySource>.FromError($"Narration audio resource '{mediaResource.Name}' for block '{blockKey}' must have a positive duration.");
+            }
+
+            var sourceResult = await _mediaSourceResolver.ResolveAsync(mediaResource, org.Id, cancellationToken);
+            if (!sourceResult.Successful)
+            {
+                return sourceResult;
+            }
+
+            sourceResult.Result.DurationSeconds = mediaResource.DurationSeconds.Value;
+            return sourceResult;
         }
 
         private async Task<InvokeResult<VideoAssemblySource>> ResolveOptionalAssemblySourceAsync(EntityHeader mediaResourceHeader, string description, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)

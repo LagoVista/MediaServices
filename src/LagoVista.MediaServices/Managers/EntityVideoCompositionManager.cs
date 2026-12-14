@@ -24,14 +24,16 @@ namespace LagoVista.MediaServices.Managers
         private readonly IVideoCompositionTemplateManager _templateManager;
         private readonly IVideoCompositionManager _compositionManager;
         private readonly IVideoAvatarManager _videoAvatarManager;
+        private readonly IVideoProductionManager _videoProductionManager;
 
-        public EntityVideoCompositionManager(IEntityVideoCompositionRepo repo, IEntityTypeResolver entityTypeResolver, IVideoCompositionTemplateManager templateManager, IVideoCompositionManager compositionManager, IVideoAvatarManager videoAvatarManager, ICoreAppServices coreAppServices) : base(coreAppServices)
+        public EntityVideoCompositionManager(IEntityVideoCompositionRepo repo, IEntityTypeResolver entityTypeResolver, IVideoCompositionTemplateManager templateManager, IVideoCompositionManager compositionManager, IVideoAvatarManager videoAvatarManager, IVideoProductionManager videoProductionManager, ICoreAppServices coreAppServices) : base(coreAppServices)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _entityTypeResolver = entityTypeResolver ?? throw new ArgumentNullException(nameof(entityTypeResolver));
             _templateManager = templateManager ?? throw new ArgumentNullException(nameof(templateManager));
             _compositionManager = compositionManager ?? throw new ArgumentNullException(nameof(compositionManager));
             _videoAvatarManager = videoAvatarManager ?? throw new ArgumentNullException(nameof(videoAvatarManager));
+            _videoProductionManager = videoProductionManager ?? throw new ArgumentNullException(nameof(videoProductionManager));
         }
 
         public async Task<ListResponse<EntityVideoCompositionSummary>> GetSourcesAsync(string entityType, EntityHeader org, EntityHeader user, ListRequest listRequest, CancellationToken cancellationToken = default)
@@ -84,9 +86,17 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoComposition>.FromError($"Could not find entity '{request.EntityId}'.");
             }
 
-            if (source.Source.VideoCompositionInfo?.Composition != null && !String.IsNullOrWhiteSpace(source.Source.VideoCompositionInfo.Composition.Id))
+            var existingInfo = source.Source.VideoCompositionInfo;
+            if (String.IsNullOrWhiteSpace(request.DeliverableId) &&
+                existingInfo?.Composition != null && !String.IsNullOrWhiteSpace(existingInfo.Composition.Id))
             {
-                return InvokeResult<VideoComposition>.FromError($"Entity '{source.Entity.Name}' is already bound to a video composition.");
+                return InvokeResult<VideoComposition>.FromError($"Entity '{source.Entity.Name}' already has a default video composition. Supply a deliverable ID to create an additional independent video.");
+            }
+
+            if (!String.IsNullOrWhiteSpace(request.DeliverableId) &&
+                existingInfo?.Deliverables?.Any(item => String.Equals(item.Id, request.DeliverableId, StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                return InvokeResult<VideoComposition>.FromError($"Video deliverable '{request.DeliverableId}' already exists for entity '{source.Entity.Name}'.");
             }
 
             var template = await _templateManager.GetVideoCompositionTemplateAsync(request.CompositionTemplateId, org, user).ConfigureAwait(false);
@@ -111,18 +121,63 @@ namespace LagoVista.MediaServices.Managers
             var sourceContentSha256 = CalculateSourceContentSha256(content, template, videoAvatar);
             var blocks = CloneBlocks(template.Blocks);
             var contentBlock = blocks.FirstOrDefault(block => block.Role == VideoCompositionBlockRole.Content)
-                ?? blocks.OrderBy(block => block.SortOrder).FirstOrDefault(block => block.Type == VideoCompositionBlockType.Video);
+                ?? blocks.OrderBy(block => block.SortOrder).FirstOrDefault(block => block.Type == VideoCompositionBlockType.Video || block.Type == VideoCompositionBlockType.ImageAudio);
 
             if (contentBlock == null)
+                return InvokeResult<VideoComposition>.FromError($"Video composition template '{template.Name}' does not contain a content block.");
+
+            if (content.Slides != null && content.Slides.Count > 0)
             {
-                return InvokeResult<VideoComposition>.FromError($"Video composition template '{template.Name}' does not contain a content video block.");
+                if (contentBlock.Type != VideoCompositionBlockType.ImageAudio)
+                    return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must use an Image + Audio content block.");
+                if (contentBlock.MediaResource == null || String.IsNullOrWhiteSpace(contentBlock.MediaResource.Id))
+                    return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must assign an image Media Resource to its Image + Audio content block.");
+                if (request.IntroAudioMediaResource == null || String.IsNullOrWhiteSpace(request.IntroAudioMediaResource.Id))
+                    return InvokeResult<VideoComposition>.FromError("Intro narration audio was not generated.");
+                if (request.SlideNarrationAudioMediaResources?.Count != content.Slides.Count)
+                    return InvokeResult<VideoComposition>.FromError("The generated narration audio count does not match the Business Capability slide count.");
+
+                var labels = contentBlock.CompositionLabels ?? new List<VideoCompositionTextLabel>();
+                if (!labels.Any(label => label.Binding == VideoCompositionLabelBinding.Title) ||
+                    !labels.Any(label => label.Binding == VideoCompositionLabelBinding.Subtitle))
+                    return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must provide Title and Subtitle label slots on its Image + Audio content block.");
+
+                var expandedBlocks = new List<VideoCompositionBlock>();
+                var templateBlocks = blocks.OrderBy(block => block.SortOrder).ToList();
+                foreach (var templateBlock in templateBlocks)
+                {
+                    if (templateBlock == contentBlock)
+                    {
+                        var introBlock = CloneBlocks(new List<VideoCompositionBlock> { contentBlock }).Single();
+                        ConfigureCapabilitySlideBlock(introBlock, VideoCompositionBlockRole.Intro, contentBlock.SortOrder,
+                            request.IntroAudioMediaResource, content.Title, content.Subtitle);
+                        expandedBlocks.Add(introBlock);
+
+                        for (var index = 0; index < content.Slides.Count; index++)
+                        {
+                            var slide = content.Slides[index];
+                            var slideBlock = CloneBlocks(new List<VideoCompositionBlock> { contentBlock }).Single();
+                            var bulletText = String.Join("\n", (slide.BulletPoints ?? new List<string>()).Where(item => !String.IsNullOrWhiteSpace(item)).Select(item => "• " + item.Trim()));
+                            ConfigureCapabilitySlideBlock(slideBlock, VideoCompositionBlockRole.Content, contentBlock.SortOrder + index + 1,
+                                request.SlideNarrationAudioMediaResources[index], slide.Title, bulletText);
+                            expandedBlocks.Add(slideBlock);
+                        }
+                    }
+                    else
+                    {
+                        if (templateBlock.SortOrder > contentBlock.SortOrder)
+                            templateBlock.SortOrder += content.Slides.Count;
+                        expandedBlocks.Add(templateBlock);
+                    }
+                }
+
+                blocks = expandedBlocks.OrderBy(block => block.SortOrder).ToList();
             }
-
-            contentBlock.Role = VideoCompositionBlockRole.Content;
-
-            if (request.ContentBackgroundMediaResource != null && !String.IsNullOrWhiteSpace(request.ContentBackgroundMediaResource.Id))
+            else
             {
-                contentBlock.BackgroundMediaResource = request.ContentBackgroundMediaResource;
+                contentBlock.Role = VideoCompositionBlockRole.Content;
+                if (request.ContentBackgroundMediaResource != null && !String.IsNullOrWhiteSpace(request.ContentBackgroundMediaResource.Id))
+                    contentBlock.BackgroundMediaResource = request.ContentBackgroundMediaResource;
             }
 
             var composition = new VideoComposition
@@ -135,7 +190,10 @@ namespace LagoVista.MediaServices.Managers
                 CreationDate = UtcTimestamp.Now,
                 LastUpdatedBy = user,
                 LastUpdatedDate = UtcTimestamp.Now,
-                DefaultLocale = String.IsNullOrWhiteSpace(template.DefaultLocale) ? VideoComposition.DefaultLocaleCode : template.DefaultLocale,
+                DefaultLocale = !String.IsNullOrWhiteSpace(request.Locale)
+                    ? request.Locale.Trim()
+                    : (String.IsNullOrWhiteSpace(template.DefaultLocale) ? VideoComposition.DefaultLocaleCode : template.DefaultLocale),
+                AspectRatio = template.AspectRatio,
                 Title = content.Title,
                 Subtitle = content.Subtitle,
                 CallToAction = content.CallToAction,
@@ -152,6 +210,8 @@ namespace LagoVista.MediaServices.Managers
                 Blocks = blocks,
                 SourceEntity = source.Entity.ToEntityHeader(),
                 SourceEntityType = request.EntityType.Trim(),
+                SourceEntityProperty = request.SourceEntityProperty,
+                SourceDeliverableId = request.DeliverableId,
                 SourceCompositionTemplate = template.ToEntityHeader(),
                 SourceCompositionTemplateVersion = template.Version,
                 SourceVideoAvatar = videoAvatar,
@@ -167,11 +227,33 @@ namespace LagoVista.MediaServices.Managers
             }
 
             var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
-            info.Composition = composition.ToEntityHeader();
-            info.CompositionTemplate = template.ToEntityHeader();
-            info.VideoAvatar = videoAvatar;
-            info.TemplateVersion = template.Version;
-            info.SourceContentSha256 = sourceContentSha256;
+            if (!String.IsNullOrWhiteSpace(request.DeliverableId))
+            {
+                info.Deliverables = info.Deliverables ?? new List<EntityVideoCompositionDeliverable>();
+                info.Deliverables.Add(new EntityVideoCompositionDeliverable
+                {
+                    Id = request.DeliverableId.Trim(),
+                    Key = String.IsNullOrWhiteSpace(request.DeliverableKey) ? request.DeliverableId.Trim() : request.DeliverableKey.Trim(),
+                    Name = String.IsNullOrWhiteSpace(request.DeliverableName) ? composition.Name : request.DeliverableName.Trim(),
+                    Locale = composition.DefaultLocale,
+                    SourceEntityProperty = request.SourceEntityProperty,
+                    Composition = composition.ToEntityHeader(),
+                    CompositionTemplate = template.ToEntityHeader(),
+                    VideoAvatar = videoAvatar,
+                    TemplateVersion = template.Version,
+                    SourceContentSha256 = sourceContentSha256
+                });
+            }
+            else
+            {
+                info.Composition = composition.ToEntityHeader();
+                info.CompositionTemplate = template.ToEntityHeader();
+                info.VideoAvatar = videoAvatar;
+                info.TemplateVersion = template.Version;
+                info.SourceContentSha256 = sourceContentSha256;
+                info.Locale = composition.DefaultLocale;
+                info.SourceEntityProperty = request.SourceEntityProperty;
+            }
 
             var patchResult = await PatchVideoCompositionInfoInternalAsync(request.EntityType, source.Entity, info, org, user, cancellationToken).ConfigureAwait(false);
             if (!patchResult.Successful)
@@ -180,6 +262,123 @@ namespace LagoVista.MediaServices.Managers
             }
 
             return InvokeResult<VideoComposition>.Create(composition);
+        }
+
+        public async Task<InvokeResult<VideoComposition>> CreateCapabilityCompositionAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
+        {
+            if (request == null)
+                return InvokeResult<VideoComposition>.FromError("Create capability video composition request is required.");
+
+            var source = await GetSourceAsync(request.EntityType, request.EntityId, org, user, cancellationToken).ConfigureAwait(false);
+            if (source == null)
+                return InvokeResult<VideoComposition>.FromError($"Could not find capability '{request.EntityId}'.");
+
+            var content = source.GetContent();
+            if (String.IsNullOrWhiteSpace(content?.Script))
+                return InvokeResult<VideoComposition>.FromError("The Business Capability VideoIntroScript is required before creating a video.");
+            if (content.Slides == null || content.Slides.Count == 0)
+                return InvokeResult<VideoComposition>.FromError("The Business Capability VideoPresentation must contain at least one slide before creating a video.");
+            if (content.Slides.Any(slide => String.IsNullOrWhiteSpace(slide?.NarrationScript)))
+                return InvokeResult<VideoComposition>.FromError("Every Business Capability video slide must have a narration script before audio can be generated.");
+
+            var avatarId = !String.IsNullOrWhiteSpace(request.VideoAvatarId)
+                ? request.VideoAvatarId
+                : source.Source.VideoCompositionInfo?.VideoAvatar?.Id;
+            if (String.IsNullOrWhiteSpace(avatarId))
+                return InvokeResult<VideoComposition>.FromError("Select a ready presenter avatar with a default voice before creating a capability video.");
+
+            var avatar = await _videoAvatarManager.GetVideoAvatarAsync(avatarId, org, user).ConfigureAwait(false);
+            if (avatar == null)
+                return InvokeResult<VideoComposition>.FromError($"Could not find video avatar '{avatarId}'.");
+            if (avatar.Status?.Value != VideoAvatarStatus.Ready)
+                return InvokeResult<VideoComposition>.FromError($"Video avatar '{avatar.Name}' must be ready before narration audio can be generated.");
+
+            var voice = avatar.GetDefaultVoice();
+            if (voice == null || String.IsNullOrWhiteSpace(voice.VoiceId))
+                return InvokeResult<VideoComposition>.FromError($"Video avatar '{avatar.Name}' does not have a default voice.");
+
+            var template = await _templateManager.GetVideoCompositionTemplateAsync(request.CompositionTemplateId, org, user).ConfigureAwait(false);
+            if (template == null)
+                return InvokeResult<VideoComposition>.FromError($"Could not find video composition template '{request.CompositionTemplateId}'.");
+
+            if (content.Slides.Any(slide => String.IsNullOrWhiteSpace(slide?.Title)))
+                return InvokeResult<VideoComposition>.FromError("Every Business Capability video slide must have a title before a video can be created.");
+            if (content.Slides.Any(slide => slide?.BulletPoints == null || !slide.BulletPoints.Any(point => !String.IsNullOrWhiteSpace(point))))
+                return InvokeResult<VideoComposition>.FromError("Every Business Capability video slide must have at least one bullet point before a video can be created.");
+
+            var templateContentBlock = template.Blocks?.FirstOrDefault(block => block.Role == VideoCompositionBlockRole.Content)
+                ?? template.Blocks?.OrderBy(block => block.SortOrder).FirstOrDefault(block => block.Type == VideoCompositionBlockType.Video || block.Type == VideoCompositionBlockType.ImageAudio);
+            if (templateContentBlock == null || templateContentBlock.Type != VideoCompositionBlockType.ImageAudio)
+                return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must provide an Image + Audio content block.");
+            if (templateContentBlock.MediaResource == null || String.IsNullOrWhiteSpace(templateContentBlock.MediaResource.Id))
+                return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must assign an image Media Resource to its Image + Audio content block.");
+
+            var labelBindings = templateContentBlock.CompositionLabels ?? new List<VideoCompositionTextLabel>();
+            if (!labelBindings.Any(label => label.Binding == VideoCompositionLabelBinding.Title) ||
+                !labelBindings.Any(label => label.Binding == VideoCompositionLabelBinding.Subtitle))
+                return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must provide Title and Subtitle label slots on its Image + Audio content block.");
+
+            var locale = !String.IsNullOrWhiteSpace(request.Locale) ? request.Locale.Trim()
+                : (!String.IsNullOrWhiteSpace(voice.Locale) ? voice.Locale : template.DefaultLocale);
+            locale = String.IsNullOrWhiteSpace(locale) ? VideoComposition.DefaultLocaleCode : locale;
+            request.Locale = locale;
+            request.VideoAvatarId = avatar.Id;
+            request.SourceEntityProperty = "VideoPresentation";
+
+            var scripts = new List<(string Script, string SourceProperty)>();
+            scripts.Add((content.Script, "VideoIntroScript"));
+            for (var index = 0; index < content.Slides.Count; index++)
+                scripts.Add((content.Slides[index].NarrationScript, $"VideoPresentation[{index}].NarrationScript"));
+
+            var audioResources = new List<EntityHeader>();
+            foreach (var item in scripts)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var production = new VideoProduction
+                {
+                    Id = Guid.NewGuid().ToId(),
+                    Key = "vp" + Guid.NewGuid().ToId().Value.ToLowerInvariant(),
+                    Name = $"{source.Entity.Name} {item.SourceProperty} Narration",
+                    VideoName = $"{source.Entity.Name} Narration",
+                    Description = $"Narration audio for {source.Entity.Name} ({item.SourceProperty}).",
+                    OwnerOrganization = org,
+                    CreatedBy = user,
+                    CreationDate = UtcTimestamp.Now,
+                    LastUpdatedBy = user,
+                    LastUpdatedDate = UtcTimestamp.Now,
+                    VideoAvatar = avatar.ToEntityHeader(),
+                    Script = item.Script,
+                    VoiceBindingId = voice.Id,
+                    VoiceId = voice.VoiceId,
+                    VoiceName = String.IsNullOrWhiteSpace(voice.VoiceName) ? voice.Label : voice.VoiceName,
+                    LanguageCode = voice.LanguageCode,
+                    Locale = locale,
+                    DefaultLocale = locale,
+                    TargetEntityType = request.EntityType.Trim(),
+                    TargetEntityId = request.EntityId,
+                    TargetEntityName = source.Entity.Name,
+                    TargetEntityProperty = item.SourceProperty,
+                    SourceEntityProperty = item.SourceProperty,
+                    SourceDeliverableId = request.DeliverableId
+                };
+
+                var addResult = await _videoProductionManager.AddVideoProductionAsync(production, org, user).ConfigureAwait(false);
+                if (!addResult.Successful)
+                    return addResult.ToInvokeResult<VideoComposition>();
+
+                var audioResult = await _videoProductionManager.GeneratePreviewAudioAsync(production.Id, org, user).ConfigureAwait(false);
+                if (!audioResult.Successful)
+                    return audioResult.ToInvokeResult<VideoComposition>();
+
+                var audio = audioResult.Result.PreviewAudioMediaResource;
+                if (audio == null || String.IsNullOrWhiteSpace(audio.Id))
+                    return InvokeResult<VideoComposition>.FromError($"Audio generation for '{item.SourceProperty}' completed without returning an Audio Media Resource.");
+                audioResources.Add(audio);
+            }
+
+            request.IntroAudioMediaResource = audioResources[0];
+            request.SlideNarrationAudioMediaResources = audioResources.Skip(1).ToList();
+            return await CreateCompositionAsync(request, org, user, cancellationToken).ConfigureAwait(false);
         }
 
         public async Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
@@ -311,6 +510,38 @@ namespace LagoVista.MediaServices.Managers
             return modelType;
         }
 
+        private static void ConfigureCapabilitySlideBlock(
+            VideoCompositionBlock block,
+            VideoCompositionBlockRole role,
+            int sortOrder,
+            EntityHeader audioMediaResource,
+            string title,
+            string subtitle)
+        {
+            block.Id = Guid.NewGuid().ToId();
+            block.Key = role == VideoCompositionBlockRole.Intro ? "capability-intro" : $"capability-slide-{sortOrder}";
+            block.SortOrder = sortOrder;
+            block.Type = VideoCompositionBlockType.ImageAudio;
+            block.Role = role;
+            block.AudioMediaResource = audioMediaResource;
+            block.DurationSeconds = null; // The assembler derives this from the narration resource.
+            block.BackgroundMediaResource = null;
+
+            foreach (var label in block.CompositionLabels ?? new List<VideoCompositionTextLabel>())
+            {
+                if (label.Binding == VideoCompositionLabelBinding.Title)
+                {
+                    label.Text = title;
+                    label.Binding = VideoCompositionLabelBinding.None;
+                }
+                else if (label.Binding == VideoCompositionLabelBinding.Subtitle)
+                {
+                    label.Text = subtitle;
+                    label.Binding = VideoCompositionLabelBinding.None;
+                }
+            }
+        }
+
         private static List<VideoCompositionBlock> CloneBlocks(List<VideoCompositionBlock> blocks)
         {
             if (blocks == null || blocks.Count == 0)
@@ -328,6 +559,12 @@ namespace LagoVista.MediaServices.Managers
             value.AppendLine($"subtitle={NormalizeHashValue(content?.Subtitle)}");
             value.AppendLine($"script={NormalizeHashValue(content?.Script)}");
             value.AppendLine($"callToAction={NormalizeHashValue(content?.CallToAction)}");
+            foreach (var slide in content?.Slides ?? new List<VideoCompositionSlideContent>())
+            {
+                value.AppendLine($"slideTitle={NormalizeHashValue(slide?.Title)}");
+                value.AppendLine($"slideBullets={NormalizeHashValue(String.Join("|", slide?.BulletPoints ?? new List<string>()))}");
+                value.AppendLine($"slideNarration={NormalizeHashValue(slide?.NarrationScript)}");
+            }
             value.AppendLine($"templateId={NormalizeHashValue(template?.Id)}");
             value.AppendLine($"templateVersion={template?.Version ?? 0}");
             value.AppendLine($"videoAvatarId={NormalizeHashValue(videoAvatar?.Id)}");

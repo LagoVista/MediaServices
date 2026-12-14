@@ -55,6 +55,7 @@ namespace LagoVista.MediaServices.Models
                 Description = Description,
                 BlockType = Block?.Type,
                 MediaResource = Block?.MediaResource,
+                AudioMediaResource = Block?.AudioMediaResource,
                 BackgroundMediaResource = Block?.BackgroundMediaResource,
                 DurationSeconds = Block?.DurationSeconds,
                 LabelCount = Block?.CompositionLabels?.Count ?? 0,
@@ -78,6 +79,8 @@ namespace LagoVista.MediaServices.Models
         public VideoCompositionBlockType? BlockType { get; set; }
 
         public EntityHeader MediaResource { get; set; }
+
+        public EntityHeader AudioMediaResource { get; set; }
 
         public EntityHeader BackgroundMediaResource { get; set; }
 

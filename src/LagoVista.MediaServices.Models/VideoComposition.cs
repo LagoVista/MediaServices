@@ -65,7 +65,10 @@ namespace LagoVista.MediaServices.Models
         Image,
 
         [EnumLabel(VideoComposition.BlockType_Video, MediaServicesResources.Names.VideoCompositionBlockType_Video, typeof(MediaServicesResources))]
-        Video
+        Video,
+
+        [EnumLabel(VideoComposition.BlockType_ImageAudio, MediaServicesResources.Names.VideoCompositionBlockType_ImageAudio, typeof(MediaServicesResources))]
+        ImageAudio
     }
 
     public enum VideoCompositionBlockRole
@@ -365,6 +368,7 @@ namespace LagoVista.MediaServices.Models
 
         public const string BlockType_Image = "image";
         public const string BlockType_Video = "video";
+        public const string BlockType_ImageAudio = "image-audio";
 
         public const string TextAlignment_Left = "left";
         public const string TextAlignment_Center = "center";
@@ -425,6 +429,10 @@ namespace LagoVista.MediaServices.Models
         public EntityHeader SourceEntity { get; set; }
 
         public string SourceEntityType { get; set; }
+
+        public string SourceEntityProperty { get; set; }
+
+        public string SourceDeliverableId { get; set; }
 
         public EntityHeader SourceCompositionTemplate { get; set; }
 
@@ -551,12 +559,17 @@ namespace LagoVista.MediaServices.Models
                 content.AppendLine($"id={NormalizeHashValue(block.Id)}");
                 content.AppendLine($"sourceBlockTemplateId={NormalizeHashValue(block.SourceBlockTemplate?.Id)}");
                 content.AppendLine($"key={NormalizeHashValue(block.Key)}");
+                content.AppendLine($"type={block.Type}");
                 content.AppendLine($"sortOrder={block.SortOrder.ToString(CultureInfo.InvariantCulture)}");
                 content.AppendLine($"type={block.Type}");
                 content.AppendLine($"role={block.Role}");
                 content.AppendLine($"mediaResourceId={NormalizeHashValue(block.MediaResource?.Id)}");
                 content.AppendLine($"backgroundMediaResourceId={NormalizeHashValue(block.BackgroundMediaResource?.Id)}");
                 content.AppendLine($"backgroundAudioMediaResourceId={NormalizeHashValue(block.BackgroundAudioMediaResource?.Id)}");
+                content.AppendLine($"audioMediaResourceId={NormalizeHashValue(block.AudioMediaResource?.Id)}");
+                content.AppendLine($"audioVolume={NormalizeHashValue(block.AudioVolume)}");
+                content.AppendLine($"audioFadeInSeconds={NormalizeHashValue(block.AudioFadeInSeconds)}");
+                content.AppendLine($"audioFadeOutSeconds={NormalizeHashValue(block.AudioFadeOutSeconds)}");
                 content.AppendLine($"backgroundAudioVolume={NormalizeHashValue(block.BackgroundAudioVolume)}");
                 content.AppendLine($"backgroundAudioFadeInSeconds={NormalizeHashValue(block.BackgroundAudioFadeInSeconds)}");
                 content.AppendLine($"backgroundAudioFadeOutSeconds={NormalizeHashValue(block.BackgroundAudioFadeOutSeconds)}");
@@ -821,6 +834,18 @@ namespace LagoVista.MediaServices.Models
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_MediaResource, FieldType: FieldTypes.EntityHeaderPicker, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
         public EntityHeader MediaResource { get; set; }
 
+        [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_AudioMediaResource, FieldType: FieldTypes.EntityHeaderPicker, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
+        public EntityHeader AudioMediaResource { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_AudioVolume, FieldType: FieldTypes.Decimal, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
+        public double AudioVolume { get; set; } = 1.0;
+
+        [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_AudioFadeInSeconds, FieldType: FieldTypes.Decimal, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
+        public double AudioFadeInSeconds { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_AudioFadeOutSeconds, FieldType: FieldTypes.Decimal, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
+        public double AudioFadeOutSeconds { get; set; }
+
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_MediaResourceFileName, FieldType: FieldTypes.Text, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: false)]
         public string MediaResourceFileName { get; set; }
 
@@ -878,6 +903,10 @@ namespace LagoVista.MediaServices.Models
                 nameof(Emphasis),
                 nameof(DesignGuidance),
                 nameof(MediaResource),
+                nameof(AudioMediaResource),
+                nameof(AudioVolume),
+                nameof(AudioFadeInSeconds),
+                nameof(AudioFadeOutSeconds),
                 nameof(MediaResourceFileName),
                 nameof(MediaResourceMimeType),
                 nameof(BackgroundMediaResource),
@@ -919,9 +948,10 @@ namespace LagoVista.MediaServices.Models
                 result.AddUserError($"Video composition block '{Key}' must reference a media resource.");
             }
 
-            if (Role == VideoCompositionBlockRole.Content && Type != VideoCompositionBlockType.Video)
+            if (Role == VideoCompositionBlockRole.Content &&
+                Type != VideoCompositionBlockType.Video && Type != VideoCompositionBlockType.ImageAudio)
             {
-                result.AddUserError($"Content block '{Key}' must be a video block.");
+                result.AddUserError($"Content block '{Key}' must be a video or image-with-audio block.");
             }
 
             if (Role == VideoCompositionBlockRole.Content &&
@@ -934,6 +964,34 @@ namespace LagoVista.MediaServices.Models
             if (FadeInSeconds < 0 || FadeOutSeconds < 0)
             {
                 result.AddUserError($"Video composition block '{Key}' cannot have negative fade durations.");
+            }
+
+            if (Type == VideoCompositionBlockType.ImageAudio)
+            {
+                if (MediaResource == null || String.IsNullOrWhiteSpace(MediaResource.Id))
+                {
+                    result.AddUserError($"Image + Audio block '{Key}' must reference an image media resource.");
+                }
+
+                if (AudioMediaResource == null || String.IsNullOrWhiteSpace(AudioMediaResource.Id))
+                {
+                    result.AddUserError($"Image + Audio block '{Key}' must reference a narration audio media resource.");
+                }
+
+                if (AudioVolume < 0 || AudioVolume > 1)
+                {
+                    result.AddUserError($"Image + Audio block '{Key}' audio volume must be between zero and one.");
+                }
+
+                if (AudioFadeInSeconds < 0 || AudioFadeOutSeconds < 0)
+                {
+                    result.AddUserError($"Image + Audio block '{Key}' audio fades cannot be negative.");
+                }
+
+                if (BackgroundMediaResource != null && !String.IsNullOrWhiteSpace(BackgroundMediaResource.Id))
+                {
+                    result.AddUserError($"Image + Audio block '{Key}' cannot configure a presenter background override.");
+                }
             }
 
             if (BackgroundAudioVolume < 0 || BackgroundAudioVolume > 1)
@@ -974,6 +1032,13 @@ namespace LagoVista.MediaServices.Models
             if (Type == VideoCompositionBlockType.Image && (!DurationSeconds.HasValue || DurationSeconds.Value <= 0))
             {
                 result.AddUserError($"Image block '{Key}' must have a duration greater than zero.");
+            }
+
+            // Image + Audio duration is derived from the narration resource during assembly
+            // unless an explicit duration override is supplied.
+            if (Type == VideoCompositionBlockType.ImageAudio && DurationSeconds.HasValue && DurationSeconds.Value <= 0)
+            {
+                result.AddUserError($"Image + Audio block '{Key}' must use a positive duration when an override is supplied.");
             }
 
             foreach (var label in CompositionLabels ?? new List<VideoCompositionTextLabel>())

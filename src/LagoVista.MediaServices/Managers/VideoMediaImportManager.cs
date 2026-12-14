@@ -285,6 +285,14 @@ namespace LagoVista.MediaServices.Managers
                 thumbnailWriteDestination = thumbnailWriteDestinationResult.Result;
             }
 
+            mediaResource.Locale = String.IsNullOrWhiteSpace(production.Locale) ? production.DefaultLocale : production.Locale;
+            mediaResource.SourceEntityProperty = production.SourceEntityProperty;
+            mediaResource.SourceDeliverableId = production.SourceDeliverableId;
+            mediaResource.OriginEntityType = production.TargetEntityType;
+            mediaResource.OriginEntity = String.IsNullOrWhiteSpace(production.TargetEntityId)
+                ? null
+                : EntityHeader.Create(production.TargetEntityId, production.TargetEntityName);
+
             mediaResource.ExternalUrl = videoWriteDestinationResult.Result.BlobUrl;
             mediaResource.StorageReferenceName = videoWriteDestinationResult.Result.StorageReferenceName;
             mediaResource.ThumbnailUrl = thumbnailWriteDestination?.BlobUrl;

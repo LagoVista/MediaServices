@@ -218,6 +218,14 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoProcessorOutputArtifact>.FromError($"Could not find output media resource '{composition.OutputMediaResource.Id}'.");
             }
 
+            // Keep the output media discoverable by its originating entity, source field
+            // and locale while preserving SourceEntity as the immediate composition owner.
+            mediaResource.Locale = composition.DefaultLocale;
+            mediaResource.OriginEntityType = composition.SourceEntityType;
+            mediaResource.OriginEntity = composition.SourceEntity;
+            mediaResource.SourceEntityProperty = composition.SourceEntityProperty;
+            mediaResource.SourceDeliverableId = composition.SourceDeliverableId;
+
             var videoOutput = callback.Outputs?.FirstOrDefault(output => output.Type == VideoProcessorOutputArtifactType.Video);
             if (videoOutput == null)
             {
@@ -307,6 +315,12 @@ namespace LagoVista.MediaServices.Managers
             {
                 return InvokeResult<VideoProcessorOutputArtifact>.FromError($"Could not find Vimeo media resource '{composition.PublishedVideoMediaResource.Id}'.");
             }
+
+            mediaResource.Locale = composition.DefaultLocale;
+            mediaResource.OriginEntityType = composition.SourceEntityType;
+            mediaResource.OriginEntity = composition.SourceEntity;
+            mediaResource.SourceEntityProperty = composition.SourceEntityProperty;
+            mediaResource.SourceDeliverableId = composition.SourceDeliverableId;
 
             var videoOutput = callback.Outputs?.FirstOrDefault(output => output.Type == VideoProcessorOutputArtifactType.Video && !String.IsNullOrWhiteSpace(output.ExternalUri));
             if (videoOutput == null)

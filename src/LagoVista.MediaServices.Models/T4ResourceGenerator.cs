@@ -521,6 +521,16 @@ namespace LagoVista.MediaServices.Models.Resources
         public static string VideoCompositionBlockType_Image { get { return GetResourceString("VideoCompositionBlockType_Image"); } }
 //Resources:MediaServicesResources:VideoCompositionBlockType_Video
         public static string VideoCompositionBlockType_Video { get { return GetResourceString("VideoCompositionBlockType_Video"); } }
+//Resources:MediaServicesResources:VideoCompositionBlockType_ImageAudio
+        public static string VideoCompositionBlockType_ImageAudio { get { return GetResourceString("VideoCompositionBlockType_ImageAudio"); } }
+//Resources:MediaServicesResources:VideoCompositionBlock_AudioMediaResource
+        public static string VideoCompositionBlock_AudioMediaResource { get { return GetResourceString("VideoCompositionBlock_AudioMediaResource"); } }
+//Resources:MediaServicesResources:VideoCompositionBlock_AudioVolume
+        public static string VideoCompositionBlock_AudioVolume { get { return GetResourceString("VideoCompositionBlock_AudioVolume"); } }
+//Resources:MediaServicesResources:VideoCompositionBlock_AudioFadeInSeconds
+        public static string VideoCompositionBlock_AudioFadeInSeconds { get { return GetResourceString("VideoCompositionBlock_AudioFadeInSeconds"); } }
+//Resources:MediaServicesResources:VideoCompositionBlock_AudioFadeOutSeconds
+        public static string VideoCompositionBlock_AudioFadeOutSeconds { get { return GetResourceString("VideoCompositionBlock_AudioFadeOutSeconds"); } }
 //Resources:MediaServicesResources:VideoCompositions_Title
         public static string VideoCompositions_Title { get { return GetResourceString("VideoCompositions_Title"); } }
 //Resources:MediaServicesResources:VideoCompositionReviewStatus_Abandoned
@@ -988,6 +998,11 @@ namespace LagoVista.MediaServices.Models.Resources
             public const string VideoCompositionBlockRole_None = "VideoCompositionBlockRole_None";
             public const string VideoCompositionBlockType_Image = "VideoCompositionBlockType_Image";
             public const string VideoCompositionBlockType_Video = "VideoCompositionBlockType_Video";
+            public const string VideoCompositionBlockType_ImageAudio = "VideoCompositionBlockType_ImageAudio";
+            public const string VideoCompositionBlock_AudioMediaResource = "VideoCompositionBlock_AudioMediaResource";
+            public const string VideoCompositionBlock_AudioVolume = "VideoCompositionBlock_AudioVolume";
+            public const string VideoCompositionBlock_AudioFadeInSeconds = "VideoCompositionBlock_AudioFadeInSeconds";
+            public const string VideoCompositionBlock_AudioFadeOutSeconds = "VideoCompositionBlock_AudioFadeOutSeconds";
             public const string VideoCompositions_Title = "VideoCompositions_Title";
             public const string VideoCompositionReviewStatus_Abandoned = "VideoCompositionReviewStatus_Abandoned";
             public const string VideoCompositionReviewStatus_Approved = "VideoCompositionReviewStatus_Approved";
