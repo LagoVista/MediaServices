@@ -943,6 +943,7 @@ namespace LagoVista.MediaServices.Models.Resources
             public const string VideoAvatarStatus_WaitingForProvider = "VideoAvatarStatus_WaitingForProvider";
             public const string VideoComposition_BackgroundMediaResource = "VideoComposition_BackgroundMediaResource";
             public const string VideoComposition_Blocks = "VideoComposition_Blocks";
+            public const string VideoComposition_SocialMediaPosts = "VideoComposition_SocialMediaPosts";
             public const string VideoComposition_Description = "VideoComposition_Description";
             public const string VideoComposition_ErrorMessage = "VideoComposition_ErrorMessage";
             public const string VideoComposition_Help = "VideoComposition_Help";
