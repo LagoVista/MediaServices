@@ -41,13 +41,10 @@ namespace LagoVista.MediaServices.Rest.Controllers
         [HttpPost("/api/media/entityvideocomposition")]
         public Task<InvokeResult<VideoComposition>> CreateCompositionAsync([FromBody] CreateEntityVideoCompositionRequest request, CancellationToken cancellationToken = default)
         {
-            return _manager.CreateCompositionAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
-        }
+            if (String.Equals(request?.EntityType, "BusinessCapability", StringComparison.OrdinalIgnoreCase))
+                return _manager.CreateCapabilityCompositionAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
 
-        [HttpPost("/api/media/entityvideocomposition/capability")]
-        public Task<InvokeResult<VideoComposition>> CreateCapabilityCompositionAsync([FromBody] CreateEntityVideoCompositionRequest request, CancellationToken cancellationToken = default)
-        {
-            return _manager.CreateCapabilityCompositionAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
+            return _manager.CreateCompositionAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
         }
 
         [HttpPost("/api/media/entityvideocomposition/{entityType}/{entityId}/sync")]
