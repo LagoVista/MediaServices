@@ -111,7 +111,7 @@ namespace LagoVista.MediaServices.Models
         public List<VideoCompositionSlideContent> Slides { get; set; } = new List<VideoCompositionSlideContent>();
 
         // Optional ordered slide data for mechanical capability-to-video composition.
-        public List<VideoCompositionSlideContent> Slides { get; set; } = new List<VideoCompositionSlideContent>();
+
     }
 
 
