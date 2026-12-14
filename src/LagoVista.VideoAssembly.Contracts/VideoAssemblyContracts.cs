@@ -147,6 +147,9 @@ namespace LagoVista.VideoAssembly.Contracts
         public string ContentType { get; set; }
     }
 
+    public sealed class VideoAssemblyPresenterLayout        public double? DurationSeconds { get; set; }
+    }
+
     public sealed class VideoAssemblyPresenterLayout
     {
         public double Scale { get; set; } = 1.0;

@@ -865,6 +865,21 @@
   <data name="VideoCompositionBlockType_Video" xml:space="preserve">
     <value>Video</value>
   </data>
+  <data name="VideoCompositionBlockType_ImageAudio" xml:space="preserve">
+    <value>Image + Audio</value>
+  </data>
+  <data name="VideoCompositionBlock_AudioMediaResource" xml:space="preserve">
+    <value>Narration Audio</value>
+  </data>
+  <data name="VideoCompositionBlock_AudioVolume" xml:space="preserve">
+    <value>Narration Volume</value>
+  </data>
+  <data name="VideoCompositionBlock_AudioFadeInSeconds" xml:space="preserve">
+    <value>Narration Fade In (Seconds)</value>
+  </data>
+  <data name="VideoCompositionBlock_AudioFadeOutSeconds" xml:space="preserve">
+    <value>Narration Fade Out (Seconds)</value>
+  </data>
   <data name="VideoCompositionTextAlignment_Left" xml:space="preserve">
     <value>Left</value>
   </data>
