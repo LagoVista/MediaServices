@@ -115,7 +115,7 @@ namespace LagoVista.MediaServices.Managers
             request.Media = composition.OutputMediaResource;
             var createdPost = await _socialMediaPostCreator.CreateAsync(request, org, user);
             if (!createdPost.Successful)
-                return InvokeResult<VideoCompositionSocialMediaPostReference>.FromInvokeResult(createdPost);
+                return InvokeResult<VideoCompositionSocialMediaPostReference>.FromInvokeResult(createdPost.ToInvokeResult());
 
             var reference = new VideoCompositionSocialMediaPostReference
             {
