@@ -174,27 +174,17 @@ namespace LagoVista.MediaServices.Models
 
         public EntityHeader ContentBackgroundMediaResource { get; set; }
 
-        // Omit DeliverableId to use the legacy/default entity association. Supply one
-        // to create an additional independent deliverable for the same source entity.
         public string DeliverableId { get; set; }
 
         public string DeliverableKey { get; set; }
-
-        public EntityHeader IntroAudioMediaResource { get; set; }
-
-        public List<EntityHeader> SlideNarrationAudioMediaResources { get; set; } = new List<EntityHeader>();
 
         public string DeliverableName { get; set; }
 
         public string Locale { get; set; }
 
         public string SourceEntityProperty { get; set; }
-    }
 
-    public enum EntityVideoProductionStage
         public EntityHeader IntroAudioMediaResource { get; set; }
-
-        public List<EntityHeader> SlideNarrationAudioMediaResources { get; set; } = new List<EntityHeader>();        public EntityHeader IntroAudioMediaResource { get; set; }
 
         public List<EntityHeader> SlideNarrationAudioMediaResources { get; set; } = new List<EntityHeader>();
     }
