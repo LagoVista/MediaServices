@@ -292,6 +292,13 @@ namespace LagoVista.MediaServices.Managers
                 AttemptId = attemptId,
                 ProductionId = composition.Id,
                 OrganizationId = org.Id,
+                OutputWidth = composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16 ? 1080
+                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait4x5 || composition.AspectRatio?.Value == VideoProductionAspectRatio.Square1x1 ? 1080
+                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Landscape5x4 ? 1350 : 1920,
+                OutputHeight = composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16 ? 1920
+                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait4x5 ? 1350
+                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Square1x1 ? 1080
+                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Landscape5x4 ? 1080 : 1080,
                 BackgroundAudio = backgroundAudioSourceResult.Result == null
                     ? null
                     : new VideoAssemblyAudio

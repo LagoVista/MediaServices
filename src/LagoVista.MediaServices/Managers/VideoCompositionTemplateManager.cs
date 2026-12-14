@@ -93,6 +93,7 @@ namespace LagoVista.MediaServices.Managers
                 DefaultLocale = String.IsNullOrWhiteSpace(composition.DefaultLocale)
                     ? VideoComposition.DefaultLocaleCode
                     : composition.DefaultLocale,
+                AspectRatio = composition.AspectRatio,
                 BackgroundMediaResource = composition.BackgroundMediaResource,
                 BackgroundAudioMediaResource = composition.BackgroundAudioMediaResource,
                 BackgroundAudioVolume = composition.BackgroundAudioVolume,
@@ -220,6 +221,7 @@ namespace LagoVista.MediaServices.Managers
                 template.DefaultLocale = VideoComposition.DefaultLocaleCode;
             }
 
+            template.AspectRatio = template.AspectRatio ?? EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
             template.Blocks = template.Blocks ?? new List<VideoCompositionBlock>();
 
             var orderedBlocks = template.Blocks.OrderBy(block => block.SortOrder).ToList();

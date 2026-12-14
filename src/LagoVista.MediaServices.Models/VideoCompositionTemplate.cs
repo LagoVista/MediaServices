@@ -23,6 +23,7 @@ namespace LagoVista.MediaServices.Models
         {
             Icon = "lago-icon://system/nuvos-semantic-icon/video-production-default";
             DefaultLocale = VideoComposition.DefaultLocaleCode;
+            AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
             Blocks = new List<VideoCompositionBlock>();
             IsActive = true;
             Version = 1;
@@ -36,6 +37,9 @@ namespace LagoVista.MediaServices.Models
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionTemplate_DefaultLocale, FieldType: FieldTypes.Text, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public string DefaultLocale { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.VideoProductionAspectRatio_Landscape16x9, FieldType: FieldTypes.Picker, EnumType: typeof(VideoProductionAspectRatio), ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
+        public EntityHeader<VideoProductionAspectRatio> AspectRatio { get; set; } = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionTemplate_BackgroundMediaResource, FieldType: FieldTypes.EntityHeaderPicker, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
         public EntityHeader BackgroundMediaResource { get; set; }
@@ -70,6 +74,7 @@ namespace LagoVista.MediaServices.Models
                 nameof(Icon),
                 nameof(Description),
                 nameof(DefaultLocale),
+                nameof(AspectRatio),
                 nameof(BackgroundMediaResource),
                 nameof(BackgroundAudioMediaResource),
                 nameof(BackgroundAudioVolume),
@@ -148,6 +153,7 @@ namespace LagoVista.MediaServices.Models
                 Version = Version,
                 IsActive = IsActive,
                 DefaultLocale = DefaultLocale,
+                AspectRatio = AspectRatio,
                 BlockCount = Blocks?.Count ?? 0,
                 IsEntityProductionTemplate = IsActive && Blocks != null && Blocks.Count == 3 &&
                     Blocks.Count(block => block.Role == VideoCompositionBlockRole.Intro) == 1 &&
@@ -198,6 +204,8 @@ namespace LagoVista.MediaServices.Models
         public bool IsActive { get; set; }
 
         public string DefaultLocale { get; set; }
+
+        public EntityHeader<VideoProductionAspectRatio> AspectRatio { get; set; }
 
         public int BlockCount { get; set; }
 

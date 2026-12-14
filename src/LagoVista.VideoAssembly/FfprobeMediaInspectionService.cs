@@ -51,7 +51,7 @@ namespace LagoVista.VideoAssembly
             {
                 FilePath = filePath,
                 SizeBytes = ParseLong(response.Format?.Size),
-                DurationSeconds = ParseDouble(response.Format?.Duration),
+                DurationSeconds = Math.Max(ParseDouble(response.Format?.Duration), Math.Max(ParseDouble(video.Duration), ParseDouble(audio?.Duration))),
                 VideoCodec = video.CodecName,
                 Width = video.Width,
                 Height = video.Height,
@@ -103,6 +103,9 @@ namespace LagoVista.VideoAssembly
 
             [JsonPropertyName("codec_type")]
             public string CodecType { get; set; }
+
+            [JsonPropertyName("duration")]
+            public string Duration { get; set; }
 
             [JsonPropertyName("width")]
             public int Width { get; set; }

@@ -394,11 +394,15 @@ namespace LagoVista.MediaServices.Models
             Icon = "lago-icon://system/nuvos-semantic-icon/video-production-default";
             Status = EntityHeader<VideoCompositionStatus>.Create(VideoCompositionStatus.Draft);
             DefaultLocale = DefaultLocaleCode;
+            AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
             StatusChangedUtc = UtcTimestamp.Now;
         }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoComposition_Status, FieldType: FieldTypes.Picker, EnumType: typeof(VideoCompositionStatus), ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: false)]
         public EntityHeader<VideoCompositionStatus> Status { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.VideoProductionAspectRatio_Landscape16x9, FieldType: FieldTypes.Picker, EnumType: typeof(VideoProductionAspectRatio), ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
+        public EntityHeader<VideoProductionAspectRatio> AspectRatio { get; set; } = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoComposition_ReviewStatus, FieldType: FieldTypes.Picker, EnumType: typeof(VideoCompositionReviewStatus), ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public EntityHeader<VideoCompositionReviewStatus> ReviewStatus { get; set; } = EntityHeader<VideoCompositionReviewStatus>.Create(VideoCompositionReviewStatus.NotReviewed);
@@ -514,8 +518,9 @@ namespace LagoVista.MediaServices.Models
         {
             var content = new StringBuilder();
 
-            content.AppendLine("version=5");
+            content.AppendLine("version=6");
             content.AppendLine($"defaultLocale={NormalizeHashValue(DefaultLocale)}");
+            content.AppendLine($"aspectRatio={NormalizeHashValue(AspectRatio?.Id)}");
             content.AppendLine($"title={NormalizeHashValue(Title)}");
             content.AppendLine($"subtitle={NormalizeHashValue(Subtitle)}");
             content.AppendLine($"callToAction={NormalizeHashValue(CallToAction)}");
@@ -641,6 +646,7 @@ namespace LagoVista.MediaServices.Models
                 nameof(Icon),
                 nameof(Description),
                 nameof(Title),
+                nameof(AspectRatio),
                 nameof(Subtitle),
                 nameof(CallToAction),
                 nameof(BackgroundMediaResource),
@@ -1189,6 +1195,8 @@ namespace LagoVista.MediaServices.Models
         public int BlockCount { get; set; }
 
         public string DefaultLocale { get; set; }
+
+        public EntityHeader<VideoProductionAspectRatio> AspectRatio { get; set; }
 
         public bool IsReady { get; set; }
 

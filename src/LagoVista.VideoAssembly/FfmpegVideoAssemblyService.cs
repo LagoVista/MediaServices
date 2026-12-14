@@ -12,7 +12,6 @@ namespace LagoVista.VideoAssembly
 {
     public sealed class FfmpegVideoAssemblyService : IVideoAssemblyService
     {
-        private const string BaseVideoFilter = "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p";
         private readonly VideoAssemblyWorkspaceFactory _workspaceFactory;
         private readonly VideoAssemblySourceDownloader _sourceDownloader;
         private readonly FfprobeMediaInspectionService _inspectionService;
@@ -372,10 +371,9 @@ namespace LagoVista.VideoAssembly
                     inspection = await _inspectionService.InspectAsync(sourcePath, cancellationToken);
                     if (inspection.DurationSeconds <= 0) throw new InvalidOperationException($"Video block '{block.Key}' has no measurable duration.");
 
-                    durationSeconds = block.DurationSeconds.HasValue && block.DurationSeconds.Value > 0
-                        ? block.DurationSeconds.Value
-                        : inspection.DurationSeconds;
-                    loopSourceVideo = durationSeconds > inspection.DurationSeconds + 0.01;
+                    // A source video always plays once through its measured end. Block duration is for still images and source-less scenes.
+                    durationSeconds = inspection.DurationSeconds;
+                    loopSourceVideo = false;
                 }
                 else
                 {
@@ -414,7 +412,9 @@ namespace LagoVista.VideoAssembly
                 SubtitlePath = subtitlePath,
                 SourceSizeBytes = sourceSizeBytes,
                 DurationSeconds = durationSeconds,
-                Inspection = inspection
+                Inspection = inspection,
+                FrameWidth = request.OutputWidth > 0 ? request.OutputWidth : 1920,
+                FrameHeight = request.OutputHeight > 0 ? request.OutputHeight : 1080
             };
         }
 
@@ -558,7 +558,7 @@ namespace LagoVista.VideoAssembly
             }
 
             var filter = BuildCompositeFilter(segment, sourceInput, backgroundInput, imageInputs, primaryAudioInput, backgroundAudioInput);
-            return $"-y {String.Join(" ", inputs)} -filter_complex \"{filter}\" -map \"[vout]\" -map \"[aout]\" -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -r 30 -c:a aac -ar 48000 -ac 2 -t {FormatSeconds(segment.DurationSeconds)} -movflags +faststart -progress pipe:1 -nostats -shortest {ProcessRunner.Quote(segment.NormalizedPath)}";
+            return $"-y {String.Join(" ", inputs)} -filter_complex \"{filter}\" -map \"[vout]\" -map \"[aout]\" -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -r 30 -c:a aac -ar 48000 -ac 2 -t {FormatSeconds(segment.DurationSeconds)} -movflags +faststart -progress pipe:1 -nostats {ProcessRunner.Quote(segment.NormalizedPath)}";
         }
 
         private string BuildCompositeFilter(VideoAssemblySegment segment, int? sourceInput, int? backgroundInput, IReadOnlyList<int> imageInputs, int primaryAudioInput, int? backgroundAudioInput)
@@ -568,12 +568,12 @@ namespace LagoVista.VideoAssembly
 
             if (backgroundInput.HasValue)
             {
-                filters.Add($"[{backgroundInput.Value}:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,fps=30[background]");
+                filters.Add($"[{backgroundInput.Value}:v]scale={segment.FrameWidth}:{segment.FrameHeight}:force_original_aspect_ratio=increase,crop={segment.FrameWidth}:{segment.FrameHeight},setsar=1,fps=30[background]");
 
                 if (sourceInput.HasValue)
                 {
                     var layout = segment.Block.PresenterLayout ?? new VideoAssemblyPresenterLayout();
-                    var presenterWidth = Math.Max(2, (int)Math.Round(1920 * layout.Scale / 2) * 2);
+                    var presenterWidth = Math.Max(2, (int)Math.Round(segment.FrameWidth * layout.Scale / 2) * 2);
                     filters.Add($"[{sourceInput.Value}:v]format=rgba,scale={presenterWidth}:-2[presenter]");
                     filters.Add($"[background][presenter]overlay=x='(W-w)*{FormatSeconds(layout.PositionX)}':y='(H-h)*{FormatSeconds(layout.PositionY)}':format=auto[video0]");
                 }
@@ -586,7 +586,7 @@ namespace LagoVista.VideoAssembly
             }
             else if (sourceInput.HasValue)
             {
-                filters.Add($"[{sourceInput.Value}:v]{BaseVideoFilter}[video0]");
+                filters.Add($"[{sourceInput.Value}:v]{BuildBaseVideoFilter(segment)}[video0]");
                 currentVideo = "video0";
             }
             else
@@ -597,7 +597,7 @@ namespace LagoVista.VideoAssembly
             for (var imageIndex = 0; imageIndex < imageInputs.Count; imageIndex++)
             {
                 var image = segment.Block.Images[imageIndex];
-                var width = Math.Max(2, (int)Math.Round(1920 * image.Scale / 2) * 2);
+                var width = Math.Max(2, (int)Math.Round(segment.FrameWidth * image.Scale / 2) * 2);
                 var visibleDuration = Math.Min(image.VisibleDurationSeconds ?? Math.Max(0, segment.DurationSeconds - image.DelaySeconds), Math.Max(0, segment.DurationSeconds - image.DelaySeconds));
                 var imageFilters = new List<string> { $"format=rgba,scale={width}:-2", $"colorchannelmixer=aa={FormatSeconds(image.Opacity)}" };
                 if (image.FadeInSeconds > 0) imageFilters.Add($"fade=t=in:st={FormatSeconds(image.DelaySeconds)}:d={FormatSeconds(Math.Min(image.FadeInSeconds, visibleDuration))}:alpha=1");
@@ -660,7 +660,7 @@ namespace LagoVista.VideoAssembly
 
         private string BuildVideoFilter(VideoAssemblySegment segment)
         {
-            var filters = new List<string> { BaseVideoFilter };
+            var filters = new List<string> { BuildBaseVideoFilter(segment) };
             if (segment.Block.FadeInSeconds > 0) filters.Add($"fade=t=in:st=0:d={FormatSeconds(Math.Min(segment.Block.FadeInSeconds, segment.DurationSeconds))}");
 
             if (segment.Block.FadeOutSeconds > 0)
@@ -676,6 +676,11 @@ namespace LagoVista.VideoAssembly
             }
 
             return String.Join(",", filters);
+        }
+
+        private static string BuildBaseVideoFilter(VideoAssemblySegment segment)
+        {
+            return $"scale={segment.FrameWidth}:{segment.FrameHeight}:force_original_aspect_ratio=decrease,pad={segment.FrameWidth}:{segment.FrameHeight}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p";
         }
 
         private static string BuildAudioFilter(VideoAssemblySegment segment)
@@ -745,6 +750,8 @@ namespace LagoVista.VideoAssembly
             public long SourceSizeBytes { get; set; }
             public double DurationSeconds { get; set; }
             public MediaInspectionResult Inspection { get; set; }
+            public int FrameWidth { get; set; } = 1920;
+            public int FrameHeight { get; set; } = 1080;
         }
     }
 }

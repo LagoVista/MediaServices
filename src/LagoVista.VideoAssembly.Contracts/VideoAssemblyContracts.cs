@@ -92,6 +92,8 @@ namespace LagoVista.VideoAssembly.Contracts
         public string AttemptId { get; set; }
         public string ProductionId { get; set; }
         public string OrganizationId { get; set; }
+        public int OutputWidth { get; set; } = 1920;
+        public int OutputHeight { get; set; } = 1080;
         public VideoAssemblySource PublishedVideoSource { get; set; }
         public VideoAssemblyAudio BackgroundAudio { get; set; }
         public List<VideoAssemblyBlock> Blocks { get; set; } = new List<VideoAssemblyBlock>();
