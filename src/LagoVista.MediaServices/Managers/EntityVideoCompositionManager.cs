@@ -301,6 +301,23 @@ namespace LagoVista.MediaServices.Managers
             if (template == null)
                 return InvokeResult<VideoComposition>.FromError($"Could not find video composition template '{request.CompositionTemplateId}'.");
 
+            if (content.Slides.Any(slide => String.IsNullOrWhiteSpace(slide?.Title)))
+                return InvokeResult<VideoComposition>.FromError("Every Business Capability video slide must have a title before a video can be created.");
+            if (content.Slides.Any(slide => slide?.BulletPoints == null || !slide.BulletPoints.Any(point => !String.IsNullOrWhiteSpace(point))))
+                return InvokeResult<VideoComposition>.FromError("Every Business Capability video slide must have at least one bullet point before a video can be created.");
+
+            var templateContentBlock = template.Blocks?.FirstOrDefault(block => block.Role == VideoCompositionBlockRole.Content)
+                ?? template.Blocks?.OrderBy(block => block.SortOrder).FirstOrDefault(block => block.Type == VideoCompositionBlockType.Video || block.Type == VideoCompositionBlockType.ImageAudio);
+            if (templateContentBlock == null || templateContentBlock.Type != VideoCompositionBlockType.ImageAudio)
+                return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must provide an Image + Audio content block.");
+            if (templateContentBlock.MediaResource == null || String.IsNullOrWhiteSpace(templateContentBlock.MediaResource.Id))
+                return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must assign an image Media Resource to its Image + Audio content block.");
+
+            var labelBindings = templateContentBlock.CompositionLabels ?? new List<VideoCompositionTextLabel>();
+            if (!labelBindings.Any(label => label.Binding == VideoCompositionLabelBinding.Title) ||
+                !labelBindings.Any(label => label.Binding == VideoCompositionLabelBinding.Subtitle))
+                return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must provide Title and Subtitle label slots on its Image + Audio content block.");
+
             var locale = !String.IsNullOrWhiteSpace(request.Locale) ? request.Locale.Trim()
                 : (!String.IsNullOrWhiteSpace(voice.Locale) ? voice.Locale : template.DefaultLocale);
             locale = String.IsNullOrWhiteSpace(locale) ? VideoComposition.DefaultLocaleCode : locale;
