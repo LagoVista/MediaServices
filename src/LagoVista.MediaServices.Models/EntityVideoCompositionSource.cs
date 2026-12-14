@@ -88,6 +88,15 @@ namespace LagoVista.MediaServices.Models
         public string SourceContentSha256 { get; set; }
     }
 
+    public sealed class VideoCompositionSlideContent
+    {
+        public string Title { get; set; }
+
+        public List<string> BulletPoints { get; set; } = new List<string>();
+
+        public string NarrationScript { get; set; }
+    }
+
     public sealed class VideoCompositionContent
     {
         public string Title { get; set; }
@@ -97,6 +106,21 @@ namespace LagoVista.MediaServices.Models
         public string Script { get; set; }
 
         public string CallToAction { get; set; }
+
+        // Ordered, structured slide content supplied by sources such as BusinessCapability.
+        public List<VideoCompositionSlideContent> Slides { get; set; } = new List<VideoCompositionSlideContent>();
+
+        // Optional ordered slide data for mechanical capability-to-video composition.
+        public List<VideoCompositionSlideContent> Slides { get; set; } = new List<VideoCompositionSlideContent>();
+    }
+
+    public sealed class VideoCompositionSlideContent
+    {
+        public string Title { get; set; }
+
+        public List<string> BulletPoints { get; set; } = new List<string>();
+
+        public string NarrationScript { get; set; }
     }
 
     public sealed class EntityVideoCompositionSummary
@@ -156,11 +180,23 @@ namespace LagoVista.MediaServices.Models
 
         public string DeliverableKey { get; set; }
 
+        public EntityHeader IntroAudioMediaResource { get; set; }
+
+        public List<EntityHeader> SlideNarrationAudioMediaResources { get; set; } = new List<EntityHeader>();
+
         public string DeliverableName { get; set; }
 
         public string Locale { get; set; }
 
         public string SourceEntityProperty { get; set; }
+    }
+
+    public enum EntityVideoProductionStage
+        public EntityHeader IntroAudioMediaResource { get; set; }
+
+        public List<EntityHeader> SlideNarrationAudioMediaResources { get; set; } = new List<EntityHeader>();        public EntityHeader IntroAudioMediaResource { get; set; }
+
+        public List<EntityHeader> SlideNarrationAudioMediaResources { get; set; } = new List<EntityHeader>();
     }
 
     public enum EntityVideoProductionStage
