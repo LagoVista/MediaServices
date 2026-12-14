@@ -431,6 +431,8 @@ namespace LagoVista.MediaServices.Models.Resources
         public static string VideoComposition_BackgroundMediaResource { get { return GetResourceString("VideoComposition_BackgroundMediaResource"); } }
 //Resources:MediaServicesResources:VideoComposition_Blocks
         public static string VideoComposition_Blocks { get { return GetResourceString("VideoComposition_Blocks"); } }
+ //Resources:MediaServicesResources:VideoComposition_SocialMediaPosts
+        public static string VideoComposition_SocialMediaPosts { get { return GetResourceString("VideoComposition_SocialMediaPosts"); } }
 //Resources:MediaServicesResources:VideoComposition_Description
         public static string VideoComposition_Description { get { return GetResourceString("VideoComposition_Description"); } }
 //Resources:MediaServicesResources:VideoComposition_ErrorMessage
