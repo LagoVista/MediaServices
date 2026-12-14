@@ -425,6 +425,10 @@ namespace LagoVista.MediaServices.Models
 
         public string SourceEntityType { get; set; }
 
+        public string SourceEntityProperty { get; set; }
+
+        public string SourceDeliverableId { get; set; }
+
         public EntityHeader SourceCompositionTemplate { get; set; }
 
         public int SourceCompositionTemplateVersion { get; set; }

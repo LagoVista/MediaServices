@@ -772,6 +772,13 @@ namespace LagoVista.MediaServices.Managers
             mediaResource.DurationSeconds = previewResult.Result.DurationSeconds;
             mediaResource.SourceEntityType = nameof(VideoProduction);
             mediaResource.SourceEntity = EntityHeader.Create(production.Id, production.Name);
+            mediaResource.Locale = speech.GetSpeechLocale();
+            mediaResource.SourceEntityProperty = production.SourceEntityProperty;
+            mediaResource.SourceDeliverableId = production.SourceDeliverableId;
+            mediaResource.OriginEntityType = production.TargetEntityType;
+            mediaResource.OriginEntity = String.IsNullOrWhiteSpace(production.TargetEntityId)
+                ? null
+                : EntityHeader.Create(production.TargetEntityId, production.TargetEntityName);
 
             var currentRevision = mediaResource.GetCurrentRevision();
             if (currentRevision == null)

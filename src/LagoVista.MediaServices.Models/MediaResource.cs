@@ -146,9 +146,21 @@ namespace LagoVista.MediaServices.Models
         [FormField(LabelResource: MediaServicesResources.Names.MediaResource_ThumbnailUrl, HelpResource: MediaServicesResources.Names.MediaResource_ThumbnailUrl_Help, FieldType: FieldTypes.WebLink, ResourceType: typeof(MediaServicesResources))]
         public string ThumbnailUrl { get; set; }
 
+        // Immediate producer/source (for example, VideoProduction).
         public string SourceEntityType { get; set; }
 
         public EntityHeader SourceEntity { get; set; }
+
+        // Stable origin identity for future entity/field/locale resource resolution.
+        public string Locale { get; set; }
+
+        public string OriginEntityType { get; set; }
+
+        public EntityHeader OriginEntity { get; set; }
+
+        public string SourceEntityProperty { get; set; }
+
+        public string SourceDeliverableId { get; set; }
 
         public string ThumbnailStorageReferenceName { get; set; }
 

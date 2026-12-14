@@ -1,6 +1,8 @@
 using LagoVista.Core;
 using LagoVista.Core.Models;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace LagoVista.MediaServices.Models
 {
@@ -11,6 +13,9 @@ namespace LagoVista.MediaServices.Models
         VideoCompositionContent GetVideoCompositionContent();
     }
 
+    // The original fields remain the default/legacy deliverable so existing VTM video
+    // associations continue to deserialize and behave as before. New independent videos
+    // are recorded in Deliverables rather than replacing the original association.
     public sealed class EntityVideoCompositionInfo
     {
         public EntityHeader Composition { get; set; }
@@ -21,6 +26,53 @@ namespace LagoVista.MediaServices.Models
 
         // Requested Look for the next presenter production. Persisted separately from
         // VideoProduction.VideoAvatarLookId so completed renders retain their source.
+        public string VideoAvatarLookId { get; set; }
+
+        public EntityHeader VideoProduction { get; set; }
+
+        public string ActiveRunId { get; set; }
+
+        public int? TemplateVersion { get; set; }
+
+        public UtcTimestamp? LastGeneratedUtc { get; set; }
+
+        public UtcTimestamp? LastPublishedUtc { get; set; }
+
+        public string SourceContentSha256 { get; set; }
+
+        // Explicit locale and source field identity for the default/legacy deliverable.
+        public string Locale { get; set; }
+
+        public string SourceEntityProperty { get; set; }
+
+        // Additional videos for the same entity. Each has independent template,
+        // composition, production, locale and source-field provenance.
+        public List<EntityVideoCompositionDeliverable> Deliverables { get; set; } = new List<EntityVideoCompositionDeliverable>();
+    }
+
+    public sealed class EntityVideoCompositionDeliverable
+    {
+        public EntityVideoCompositionDeliverable()
+        {
+            Id = Guid.NewGuid().ToId();
+        }
+
+        public string Id { get; set; }
+
+        public string Key { get; set; }
+
+        public string Name { get; set; }
+
+        public string Locale { get; set; }
+
+        public string SourceEntityProperty { get; set; }
+
+        public EntityHeader Composition { get; set; }
+
+        public EntityHeader CompositionTemplate { get; set; }
+
+        public EntityHeader VideoAvatar { get; set; }
+
         public string VideoAvatarLookId { get; set; }
 
         public EntityHeader VideoProduction { get; set; }
@@ -59,9 +111,11 @@ namespace LagoVista.MediaServices.Models
 
         public EntityVideoCompositionInfo VideoCompositionInfo { get; set; }
 
-        public bool HasComposition =>
-            VideoCompositionInfo?.Composition != null &&
-            !String.IsNullOrWhiteSpace(VideoCompositionInfo.Composition.Id);
+        public int DeliverableCount =>
+            (VideoCompositionInfo?.Composition != null && !String.IsNullOrWhiteSpace(VideoCompositionInfo.Composition.Id) ? 1 : 0) +
+            (VideoCompositionInfo?.Deliverables?.Count(item => item?.Composition != null && !String.IsNullOrWhiteSpace(item.Composition.Id)) ?? 0);
+
+        public bool HasComposition => DeliverableCount > 0;
     }
 
     public sealed class EntityVideoCompositionSource
@@ -95,6 +149,18 @@ namespace LagoVista.MediaServices.Models
         public EntityHeader BackgroundAudioMediaResource { get; set; }
 
         public EntityHeader ContentBackgroundMediaResource { get; set; }
+
+        // Omit DeliverableId to use the legacy/default entity association. Supply one
+        // to create an additional independent deliverable for the same source entity.
+        public string DeliverableId { get; set; }
+
+        public string DeliverableKey { get; set; }
+
+        public string DeliverableName { get; set; }
+
+        public string Locale { get; set; }
+
+        public string SourceEntityProperty { get; set; }
     }
 
     public enum EntityVideoProductionStage

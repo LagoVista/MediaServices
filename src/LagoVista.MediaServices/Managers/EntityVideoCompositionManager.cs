@@ -84,9 +84,17 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoComposition>.FromError($"Could not find entity '{request.EntityId}'.");
             }
 
-            if (source.Source.VideoCompositionInfo?.Composition != null && !String.IsNullOrWhiteSpace(source.Source.VideoCompositionInfo.Composition.Id))
+            var existingInfo = source.Source.VideoCompositionInfo;
+            if (String.IsNullOrWhiteSpace(request.DeliverableId) &&
+                existingInfo?.Composition != null && !String.IsNullOrWhiteSpace(existingInfo.Composition.Id))
             {
-                return InvokeResult<VideoComposition>.FromError($"Entity '{source.Entity.Name}' is already bound to a video composition.");
+                return InvokeResult<VideoComposition>.FromError($"Entity '{source.Entity.Name}' already has a default video composition. Supply a deliverable ID to create an additional independent video.");
+            }
+
+            if (!String.IsNullOrWhiteSpace(request.DeliverableId) &&
+                existingInfo?.Deliverables?.Any(item => String.Equals(item.Id, request.DeliverableId, StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                return InvokeResult<VideoComposition>.FromError($"Video deliverable '{request.DeliverableId}' already exists for entity '{source.Entity.Name}'.");
             }
 
             var template = await _templateManager.GetVideoCompositionTemplateAsync(request.CompositionTemplateId, org, user).ConfigureAwait(false);
@@ -135,7 +143,11 @@ namespace LagoVista.MediaServices.Managers
                 CreationDate = UtcTimestamp.Now,
                 LastUpdatedBy = user,
                 LastUpdatedDate = UtcTimestamp.Now,
-                DefaultLocale = String.IsNullOrWhiteSpace(template.DefaultLocale) ? VideoComposition.DefaultLocaleCode : template.DefaultLocale,
+                DefaultLocale = !String.IsNullOrWhiteSpace(request.Locale)
+                    ? request.Locale.Trim()
+                    : (String.IsNullOrWhiteSpace(template.DefaultLocale) ? VideoComposition.DefaultLocaleCode : template.DefaultLocale),
+                SourceEntityProperty = request.SourceEntityProperty,
+                SourceDeliverableId = request.DeliverableId,
                 Title = content.Title,
                 Subtitle = content.Subtitle,
                 CallToAction = content.CallToAction,
@@ -152,6 +164,8 @@ namespace LagoVista.MediaServices.Managers
                 Blocks = blocks,
                 SourceEntity = source.Entity.ToEntityHeader(),
                 SourceEntityType = request.EntityType.Trim(),
+                SourceEntityProperty = request.SourceEntityProperty,
+                SourceDeliverableId = request.DeliverableId,
                 SourceCompositionTemplate = template.ToEntityHeader(),
                 SourceCompositionTemplateVersion = template.Version,
                 SourceVideoAvatar = videoAvatar,
@@ -167,11 +181,33 @@ namespace LagoVista.MediaServices.Managers
             }
 
             var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
-            info.Composition = composition.ToEntityHeader();
-            info.CompositionTemplate = template.ToEntityHeader();
-            info.VideoAvatar = videoAvatar;
-            info.TemplateVersion = template.Version;
-            info.SourceContentSha256 = sourceContentSha256;
+            if (!String.IsNullOrWhiteSpace(request.DeliverableId))
+            {
+                info.Deliverables = info.Deliverables ?? new List<EntityVideoCompositionDeliverable>();
+                info.Deliverables.Add(new EntityVideoCompositionDeliverable
+                {
+                    Id = request.DeliverableId.Trim(),
+                    Key = String.IsNullOrWhiteSpace(request.DeliverableKey) ? request.DeliverableId.Trim() : request.DeliverableKey.Trim(),
+                    Name = String.IsNullOrWhiteSpace(request.DeliverableName) ? composition.Name : request.DeliverableName.Trim(),
+                    Locale = composition.DefaultLocale,
+                    SourceEntityProperty = request.SourceEntityProperty,
+                    Composition = composition.ToEntityHeader(),
+                    CompositionTemplate = template.ToEntityHeader(),
+                    VideoAvatar = videoAvatar,
+                    TemplateVersion = template.Version,
+                    SourceContentSha256 = sourceContentSha256
+                });
+            }
+            else
+            {
+                info.Composition = composition.ToEntityHeader();
+                info.CompositionTemplate = template.ToEntityHeader();
+                info.VideoAvatar = videoAvatar;
+                info.TemplateVersion = template.Version;
+                info.SourceContentSha256 = sourceContentSha256;
+                info.Locale = composition.DefaultLocale;
+                info.SourceEntityProperty = request.SourceEntityProperty;
+            }
 
             var patchResult = await PatchVideoCompositionInfoInternalAsync(request.EntityType, source.Entity, info, org, user, cancellationToken).ConfigureAwait(false);
             if (!patchResult.Successful)

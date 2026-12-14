@@ -403,6 +403,12 @@ namespace LagoVista.MediaServices.Models
         [FormField(LabelResource: MediaServicesResources.Names.VideoProduction_TargetEntityProperty, FieldType: FieldTypes.Text, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
         public string TargetEntityProperty { get; set; }
 
+        // Identifies the authored source field represented by this production; distinct
+        // from TargetEntityProperty, which remains the property patched with production state.
+        public string SourceEntityProperty { get; set; }
+
+        public string SourceDeliverableId { get; set; }
+
         public string NotificationRunId { get; set; }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoProduction_Provider, FieldType: FieldTypes.Picker, EnumType: typeof(VideoProductionProvider), ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
