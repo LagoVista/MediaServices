@@ -142,21 +142,36 @@ namespace LagoVista.MediaServices.Managers
                     !labels.Any(label => label.Binding == VideoCompositionLabelBinding.Subtitle))
                     return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must provide Title and Subtitle label slots on its Image + Audio content block.");
 
-                blocks = new List<VideoCompositionBlock>();
-                var introBlock = CloneBlocks(new List<VideoCompositionBlock> { contentBlock }).Single();
-                ConfigureCapabilitySlideBlock(introBlock, VideoCompositionBlockRole.Intro, 0, request.IntroAudioMediaResource,
-                    content.Title, content.Subtitle);
-                blocks.Add(introBlock);
-
-                for (var index = 0; index < content.Slides.Count; index++)
+                var expandedBlocks = new List<VideoCompositionBlock>();
+                var templateBlocks = blocks.OrderBy(block => block.SortOrder).ToList();
+                foreach (var templateBlock in templateBlocks)
                 {
-                    var slide = content.Slides[index];
-                    var slideBlock = CloneBlocks(new List<VideoCompositionBlock> { contentBlock }).Single();
-                    var bulletText = String.Join("\n", (slide.BulletPoints ?? new List<string>()).Where(item => !String.IsNullOrWhiteSpace(item)).Select(item => "• " + item.Trim()));
-                    ConfigureCapabilitySlideBlock(slideBlock, VideoCompositionBlockRole.Content, index + 1,
-                        request.SlideNarrationAudioMediaResources[index], slide.Title, bulletText);
-                    blocks.Add(slideBlock);
+                    if (templateBlock == contentBlock)
+                    {
+                        var introBlock = CloneBlocks(new List<VideoCompositionBlock> { contentBlock }).Single();
+                        ConfigureCapabilitySlideBlock(introBlock, VideoCompositionBlockRole.Intro, contentBlock.SortOrder,
+                            request.IntroAudioMediaResource, content.Title, content.Subtitle);
+                        expandedBlocks.Add(introBlock);
+
+                        for (var index = 0; index < content.Slides.Count; index++)
+                        {
+                            var slide = content.Slides[index];
+                            var slideBlock = CloneBlocks(new List<VideoCompositionBlock> { contentBlock }).Single();
+                            var bulletText = String.Join("\n", (slide.BulletPoints ?? new List<string>()).Where(item => !String.IsNullOrWhiteSpace(item)).Select(item => "• " + item.Trim()));
+                            ConfigureCapabilitySlideBlock(slideBlock, VideoCompositionBlockRole.Content, contentBlock.SortOrder + index + 1,
+                                request.SlideNarrationAudioMediaResources[index], slide.Title, bulletText);
+                            expandedBlocks.Add(slideBlock);
+                        }
+                    }
+                    else
+                    {
+                        if (templateBlock.SortOrder > contentBlock.SortOrder)
+                            templateBlock.SortOrder += content.Slides.Count;
+                        expandedBlocks.Add(templateBlock);
+                    }
                 }
+
+                blocks = expandedBlocks.OrderBy(block => block.SortOrder).ToList();
             }
             else
             {
