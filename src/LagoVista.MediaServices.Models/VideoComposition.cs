@@ -1199,6 +1199,21 @@ namespace LagoVista.MediaServices.Models
         public EntityHeader AddedBy { get; set; }
     }
 
+    /// <summary>
+    /// Request to create a standalone social post from a media resource.
+    /// MediaServices owns the contract; a downstream module supplies the implementation.
+    /// </summary>
+    public class SocialMediaPostCreationRequest
+    {
+        public string Name { get; set; }
+
+        public string Content { get; set; }
+
+        public string Locale { get; set; }
+
+        public EntityHeader Media { get; set; }
+    }
+
     [EntityDescription(MediaServicesDomain.MediaServices, MediaServicesResources.Names.VideoCompositions_Title, MediaServicesResources.Names.VideoComposition_Help, MediaServicesResources.Names.VideoComposition_Description,
         EntityDescriptionAttribute.EntityTypes.Dto, typeof(MediaServicesResources), Icon: "lago-icon://system/nuvos-semantic-icon/video-production-default",
         ListUIUrl: "/contentmanagement/videocompositions", EditUIUrl: "/contentmanagement/videocomposition/{id}", CreateUIUrl: "/contentmanagement/videocomposition/add",

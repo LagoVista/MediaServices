@@ -19,11 +19,13 @@ namespace LagoVista.MediaServices.Managers
         private readonly IVideoCompositionRepo _repo;
         private readonly IMediaServicesRepo _mediaRepo;
         private readonly INotificationPublisher _notificationPublisher;
+        private readonly ISocialMediaPostCreator _socialMediaPostCreator;
 
-        public VideoCompositionManager(IVideoCompositionRepo repo, IMediaServicesRepo mediaRepo, ICoreAppServices coreAppServices) : base(coreAppServices)
+        public VideoCompositionManager(IVideoCompositionRepo repo, IMediaServicesRepo mediaRepo, ISocialMediaPostCreator socialMediaPostCreator, ICoreAppServices coreAppServices) : base(coreAppServices)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _mediaRepo = mediaRepo ?? throw new ArgumentNullException(nameof(mediaRepo));
+            _socialMediaPostCreator = socialMediaPostCreator ?? throw new ArgumentNullException(nameof(socialMediaPostCreator));
             _notificationPublisher = coreAppServices?.NotificationPublisher ?? throw new ArgumentNullException(nameof(coreAppServices.NotificationPublisher));
         }
 
@@ -95,6 +97,40 @@ namespace LagoVista.MediaServices.Managers
         public Task<bool> QueryKeyInUseAsync(string key, EntityHeader org)
         {
             return _repo.QueryKeyInUseAsync(key, org.Id);
+        }
+
+        public async Task<InvokeResult<VideoCompositionSocialMediaPostReference>> CreateSocialMediaPostAsync(string compositionId, SocialMediaPostCreationRequest request, EntityHeader org, EntityHeader user)
+        {
+            if (request == null) return InvokeResult<VideoCompositionSocialMediaPostReference>.FromError("A social media post request is required.");
+
+            var composition = await _repo.GetVideoCompositionAsync(compositionId);
+            await AuthorizeAsync(composition, AuthorizeResult.AuthorizeActions.Update, user, org);
+
+            if (composition.OutputMediaResource == null || String.IsNullOrWhiteSpace(composition.OutputMediaResource.Id))
+                return InvokeResult<VideoCompositionSocialMediaPostReference>.FromError("Assemble the composition before creating a social media post.");
+
+            if (String.IsNullOrWhiteSpace(request.Name) || String.IsNullOrWhiteSpace(request.Content) || String.IsNullOrWhiteSpace(request.Locale))
+                return InvokeResult<VideoCompositionSocialMediaPostReference>.FromError("Title, content and locale are required.");
+
+            request.Media = composition.OutputMediaResource;
+            var createdPost = await _socialMediaPostCreator.CreateAsync(request, org, user);
+            if (!createdPost.Successful)
+                return InvokeResult<VideoCompositionSocialMediaPostReference>.FromInvokeResult(createdPost);
+
+            var reference = new VideoCompositionSocialMediaPostReference
+            {
+                Post = createdPost.Result,
+                Locale = request.Locale,
+                AddedUtc = UtcTimestamp.Now,
+                AddedBy = user
+            };
+
+            composition.SocialMediaPosts = composition.SocialMediaPosts ?? new System.Collections.Generic.List<VideoCompositionSocialMediaPostReference>();
+            composition.SocialMediaPosts.Add(reference);
+            await _repo.UpdateVideoCompositionAsync(composition);
+            await PublishVideoCompositionUpdatedAsync(composition);
+
+            return InvokeResult<VideoCompositionSocialMediaPostReference>.Create(reference);
         }
 
         private static void NormalizeVideoComposition(VideoComposition composition)
