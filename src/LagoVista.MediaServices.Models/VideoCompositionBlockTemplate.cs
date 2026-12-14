@@ -20,12 +20,16 @@ namespace LagoVista.MediaServices.Models
         {
             Icon = "lago-icon://system/nuvos-semantic-icon/video-production-default";
             Block = new VideoCompositionBlock();
+            AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
             IsActive = true;
         }
 
         public VideoCompositionBlock Block { get; set; }
 
         public bool IsActive { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.VideoProductionAspectRatio_Landscape16x9, FieldType: FieldTypes.Picker, EnumType: typeof(VideoProductionAspectRatio), ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
+        public EntityHeader<VideoProductionAspectRatio> AspectRatio { get; set; } = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
 
         public void Validate(ValidationResult result)
         {
@@ -37,6 +41,11 @@ namespace LagoVista.MediaServices.Models
             if (String.IsNullOrWhiteSpace(Key))
             {
                 result.AddUserError("A video composition block template requires a key.");
+            }
+
+            if (AspectRatio == null)
+            {
+                result.AddUserError("A video composition block template requires an aspect ratio.");
             }
 
             if (Block == null)
@@ -54,6 +63,7 @@ namespace LagoVista.MediaServices.Models
             {
                 Description = Description,
                 BlockType = Block?.Type,
+                AspectRatio = AspectRatio,
                 MediaResource = Block?.MediaResource,
                 AudioMediaResource = Block?.AudioMediaResource,
                 BackgroundMediaResource = Block?.BackgroundMediaResource,
@@ -76,6 +86,8 @@ namespace LagoVista.MediaServices.Models
         EntityDescriptionAttribute.EntityTypes.Dto, typeof(MediaServicesResources), Icon: "lago-icon://system/nuvos-semantic-icon/video-production-default")]
     public class VideoCompositionBlockTemplateSummary : SummaryData
     {
+        public EntityHeader<VideoProductionAspectRatio> AspectRatio { get; set; }
+
         public VideoCompositionBlockType? BlockType { get; set; }
 
         public EntityHeader MediaResource { get; set; }

@@ -870,6 +870,13 @@ namespace LagoVista.MediaServices.Managers
                     return InvokeResult.FromError($"Referenced block template '{block.SourceBlockTemplate.Id}' is unavailable for block '{block.Key}'.");
                 }
 
+                var compositionAspectRatio = composition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9;
+                var blockAspectRatio = template.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9;
+                if (blockAspectRatio != compositionAspectRatio)
+                {
+                    return InvokeResult.FromError($"Composition '{composition.Name}' is {compositionAspectRatio}, but referenced Block Template '{template.Name}' is {blockAspectRatio}. The scene must use a Block Template designed for the composition aspect ratio.");
+                }
+
                 var resolved = JsonConvert.DeserializeObject<VideoCompositionBlock>(JsonConvert.SerializeObject(template.Block));
                 resolved.Id = block.Id;
                 resolved.Key = block.Key;

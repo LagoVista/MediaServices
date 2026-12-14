@@ -18,18 +18,22 @@ namespace LagoVista.MediaServices.Managers
     {
         private readonly IVideoCompositionTemplateRepo _repo;
         private readonly IVideoCompositionManager _compositionManager;
+        private readonly IVideoCompositionBlockTemplateManager _blockTemplateManager;
         private readonly INotificationPublisher _notificationPublisher;
 
-        public VideoCompositionTemplateManager(IVideoCompositionTemplateRepo repo, IVideoCompositionManager compositionManager, ICoreAppServices coreAppServices) : base(coreAppServices)
+        public VideoCompositionTemplateManager(IVideoCompositionTemplateRepo repo, IVideoCompositionManager compositionManager, IVideoCompositionBlockTemplateManager blockTemplateManager, ICoreAppServices coreAppServices) : base(coreAppServices)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _compositionManager = compositionManager ?? throw new ArgumentNullException(nameof(compositionManager));
+            _blockTemplateManager = blockTemplateManager ?? throw new ArgumentNullException(nameof(blockTemplateManager));
             _notificationPublisher = coreAppServices?.NotificationPublisher ?? throw new ArgumentNullException(nameof(coreAppServices.NotificationPublisher));
         }
 
         public async Task<InvokeResult> AddVideoCompositionTemplateAsync(VideoCompositionTemplate template, EntityHeader org, EntityHeader user)
         {
             NormalizeVideoCompositionTemplate(template);
+            var aspectRatioError = await ValidateBlockTemplateReferencesAsync(template, org, user);
+            if (!String.IsNullOrWhiteSpace(aspectRatioError)) return InvokeResult.FromError(aspectRatioError);
             ValidationCheck(template, Actions.Create);
             await AuthorizeAsync(template, AuthorizeResult.AuthorizeActions.Create, user, org);
             await _repo.AddVideoCompositionTemplateAsync(template);
@@ -105,6 +109,8 @@ namespace LagoVista.MediaServices.Managers
             };
 
             NormalizeVideoCompositionTemplate(template);
+            var aspectRatioError = await ValidateBlockTemplateReferencesAsync(template, org, user);
+            if (!String.IsNullOrWhiteSpace(aspectRatioError)) return InvokeResult<VideoCompositionTemplate>.FromError(aspectRatioError);
             ValidationCheck(template, Actions.Create);
             await AuthorizeAsync(template, AuthorizeResult.AuthorizeActions.Create, user, org);
             await _repo.AddVideoCompositionTemplateAsync(template);
@@ -116,6 +122,8 @@ namespace LagoVista.MediaServices.Managers
         public async Task<InvokeResult> UpdateVideoCompositionTemplateAsync(VideoCompositionTemplate template, EntityHeader org, EntityHeader user)
         {
             NormalizeVideoCompositionTemplate(template);
+            var aspectRatioError = await ValidateBlockTemplateReferencesAsync(template, org, user);
+            if (!String.IsNullOrWhiteSpace(aspectRatioError)) return InvokeResult.FromError(aspectRatioError);
             ValidationCheck(template, Actions.Update);
             await AuthorizeAsync(template, AuthorizeResult.AuthorizeActions.Update, user, org);
             await _repo.UpdateVideoCompositionTemplateAsync(template);
@@ -239,6 +247,29 @@ namespace LagoVista.MediaServices.Managers
         }
 
         private async Task PublishVideoCompositionTemplateUpdatedAsync(VideoCompositionTemplate template)
+
+        private async Task<string> ValidateBlockTemplateReferencesAsync(VideoCompositionTemplate template, EntityHeader org, EntityHeader user)
+        {
+            var compositionAspectRatio = template.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9;
+
+            foreach (var block in template.Blocks ?? new List<VideoCompositionBlock>())
+            {
+                var blockTemplateId = block.SourceBlockTemplate?.Id;
+                if (String.IsNullOrWhiteSpace(blockTemplateId))
+                    return $"Scene '{block.Key}' must reference a Composition Block Template. Editable inline blocks are not supported in Composition Templates.";
+
+                var blockTemplate = await _blockTemplateManager.GetVideoCompositionBlockTemplateAsync(blockTemplateId, org, user);
+                if (blockTemplate == null || blockTemplate.IsDeleted == true || !blockTemplate.IsActive)
+                    return $"Scene '{block.Key}' references a Block Template that is no longer active or available. Select an active Block Template.";
+
+                var blockAspectRatio = blockTemplate.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9;
+                if (blockAspectRatio != compositionAspectRatio)
+                    return $"Composition Template '{template.Name}' is {compositionAspectRatio}, but Block Template '{blockTemplate.Name}' is {blockAspectRatio}. Only Block Templates with the same aspect ratio can be used.";
+            }
+
+            return null;
+        }
+
         {
             await _notificationPublisher.PublishAsync(Targets.WebSocket, Channels.Entity, template.Id, "video-composition-template-updated", template);
             await _notificationPublisher.PublishAsync(Targets.WebSocket, Channels.Org, template.OwnerOrganization.Id, "video-composition-template-updated", template);

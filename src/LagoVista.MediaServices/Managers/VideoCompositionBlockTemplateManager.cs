@@ -168,6 +168,7 @@ namespace LagoVista.MediaServices.Managers
             template.Description = template.Description?.Trim();
             template.Icon = String.IsNullOrWhiteSpace(template.Icon) ? "lago-icon://system/nuvos-semantic-icon/video-production-default" : template.Icon.Value;
             template.Block = template.Block ?? new VideoCompositionBlock();
+            template.AspectRatio = template.AspectRatio ?? EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Landscape16x9);
             template.Block.Id = String.IsNullOrWhiteSpace(template.Block.Id) ? Guid.NewGuid().ToId().Value : template.Block.Id;
             template.Block.Key = String.IsNullOrWhiteSpace(template.Block.Key) ? "templateblock" : template.Block.Key.Trim().ToLowerInvariant();
             template.Block.SortOrder = 0;
