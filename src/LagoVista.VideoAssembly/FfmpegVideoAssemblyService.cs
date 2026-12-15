@@ -439,7 +439,7 @@ namespace LagoVista.VideoAssembly
                 progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.RenderingLabels, Message = $"Preparing labels for block '{block.Key}'." });
                 await File.WriteAllTextAsync(
                     subtitlePath,
-                    _subtitleBuilder.Build(block, durationSeconds, assemblyStartedUtc, includeProductionStamp),
+                    _subtitleBuilder.Build(block, durationSeconds, request.OutputWidth > 0 ? request.OutputWidth : 1920, request.OutputHeight > 0 ? request.OutputHeight : 1080, assemblyStartedUtc, includeProductionStamp),
                     cancellationToken);
             }
 
@@ -724,6 +724,11 @@ namespace LagoVista.VideoAssembly
 
         private static string BuildBaseVideoFilter(VideoAssemblySegment segment)
         {
+            // Image scenes are full-frame backgrounds in the composition preview.
+            // Keep ordinary video sources contained; explicit backgrounds already use cover.
+            if (segment.Block.Type == VideoAssemblyBlockType.Image)
+                return $"scale={segment.FrameWidth}:{segment.FrameHeight}:force_original_aspect_ratio=increase,crop={segment.FrameWidth}:{segment.FrameHeight},setsar=1,fps=30,format=yuv420p";
+
             return $"scale={segment.FrameWidth}:{segment.FrameHeight}:force_original_aspect_ratio=decrease,pad={segment.FrameWidth}:{segment.FrameHeight}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p";
         }
 

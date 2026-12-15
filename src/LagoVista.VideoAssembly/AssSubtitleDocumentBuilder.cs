@@ -16,14 +16,17 @@ namespace LagoVista.VideoAssembly
         }
 
         public string Build(VideoAssemblyBlock block, double blockDurationSeconds, DateTime? producedUtc = null, bool includeProductionStamp = false)
+            => Build(block, blockDurationSeconds, 1920, 1080, producedUtc, includeProductionStamp);
+
+        public string Build(VideoAssemblyBlock block, double blockDurationSeconds, int frameWidth, int frameHeight, DateTime? producedUtc = null, bool includeProductionStamp = false)
         {
             if (block == null) throw new ArgumentNullException(nameof(block));
 
             var document = new StringBuilder();
             document.AppendLine("[Script Info]");
             document.AppendLine("ScriptType: v4.00+");
-            document.AppendLine("PlayResX: 1920");
-            document.AppendLine("PlayResY: 1080");
+            document.AppendLine($"PlayResX: {frameWidth}");
+            document.AppendLine($"PlayResY: {frameHeight}");
             document.AppendLine("ScaledBorderAndShadow: yes");
             document.AppendLine("WrapStyle: 2");
             document.AppendLine();
@@ -88,7 +91,7 @@ namespace LagoVista.VideoAssembly
                 var stampStartSeconds = Math.Max(0, blockDurationSeconds - 5.0);
                 var stampEndSeconds = blockDurationSeconds;
                 var stampText = $"© {producedUtc.Value.Year}   Produced {producedUtc.Value:yyyy-MM-dd HH:mm} UTC";
-                var stampOverrides = $"{{\\an3\\pos(1880,1048)\\fn{EscapeOverride(_options.FontFamily)}\\b400\\fs22\\c&H000000&\\1a&H66&\\4c&HFFFFFF&\\4a&H99&\\bord0\\shad1}}";
+                var stampOverrides = $"{{\\an3\\pos({frameWidth - 40},{frameHeight - 32})\\fn{EscapeOverride(_options.FontFamily)}\\b400\\fs22\\c&H000000&\\1a&H66&\\4c&HFFFFFF&\\4a&H99&\\bord0\\shad1}}";
 
                 document.AppendLine($"Dialogue: 10,{FormatTime(stampStartSeconds)},{FormatTime(stampEndSeconds)},Default,,0,0,0,,{stampOverrides}{EscapeText(stampText)}");
             }

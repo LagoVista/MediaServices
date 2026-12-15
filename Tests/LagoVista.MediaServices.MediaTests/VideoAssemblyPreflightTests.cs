@@ -86,6 +86,52 @@ namespace LagoVista.MediaServices.MediaTests
             CollectionAssert.Contains(errors.ToList(), $"Blocks[0].Labels[0].Y value {height} must be between 0 and {height - 1}.");
         }
 
+        [DataTestMethod]
+        [DataRow(1920, 1080)]
+        [DataRow(1080, 1920)]
+        [DataRow(1080, 1350)]
+        [DataRow(1350, 1080)]
+        [DataRow(1080, 1080)]
+        public void SubtitleGeometryUsesCompositionDimensions(int width, int height)
+        {
+            var block = Request(width, height).Blocks[0];
+            block.Labels[0].X = width / 2;
+            block.Labels[0].Y = height / 2;
+            block.Labels[0].Alignment = VideoAssemblyTextAlignment.Center;
+            block.Labels[0].Text = "Short";
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            var document = builder.Build(block, 5, width, height, new DateTime(2026, 12, 15), true);
+            StringAssert.Contains(document, $"PlayResX: {width}");
+            StringAssert.Contains(document, $"PlayResY: {height}");
+            StringAssert.Contains(document, $"\\an8\\pos({width / 2},{height / 2})");
+            StringAssert.Contains(document, $"\\an3\\pos({width - 40},{height - 32})");
+            block.Labels[0].Text = "Accounting Operations Support Coordinator";
+            document = builder.Build(block, 5, width, height);
+            StringAssert.Contains(document, $"\\an8\\pos({width / 2},{height / 2})");
+            StringAssert.Contains(document, "Accounting Operations Support Coordinator");
+        }
+
+        [DataTestMethod]
+        [DataRow(1080, 1920)]
+        [DataRow(1920, 1080)]
+        [DataRow(1080, 1080)]
+        public void ImageScenesCoverFrameWithoutChangingOrdinaryVideoFit(int width, int height)
+        {
+            var service = typeof(LagoVista.VideoAssembly.FfmpegVideoAssemblyService);
+            var segmentType = service.GetNestedType("VideoAssemblySegment", BindingFlags.NonPublic);
+            var segment = Activator.CreateInstance(segmentType, true);
+            var block = Request(width, height).Blocks[0];
+            segmentType.GetProperty("Block").SetValue(segment, block);
+            segmentType.GetProperty("FrameWidth").SetValue(segment, width);
+            segmentType.GetProperty("FrameHeight").SetValue(segment, height);
+            var filter = service.GetMethod("BuildBaseVideoFilter", BindingFlags.NonPublic | BindingFlags.Static);
+            var imageFilter = (string)filter.Invoke(null, new[] { segment });
+            StringAssert.Contains(imageFilter, $"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}");
+            block.Type = VideoAssemblyBlockType.Video;
+            var videoFilter = (string)filter.Invoke(null, new[] { segment });
+            StringAssert.Contains(videoFilter, $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}");
+        }
+
         [TestMethod]
         public void EveryLabelIsValidatedEvenWhenBlockLimitIsExceeded()
         {

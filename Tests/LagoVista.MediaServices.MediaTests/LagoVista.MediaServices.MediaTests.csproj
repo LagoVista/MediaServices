@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\LagoVista.MediaServices.CloudRepos\LagoVista.MediaServices.CloudRepos.csproj" />
     <ProjectReference Include="..\..\src\LagoVista.MediaServices\LagoVista.MediaServices.csproj" />
+    <ProjectReference Include="..\..\src\LagoVista.VideoAssembly\LagoVista.VideoAssembly.csproj" />
   </ItemGroup>
 </Project>
