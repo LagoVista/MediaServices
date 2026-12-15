@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LagoVista.MediaServices.Models\LagoVista.MediaServices.Models.csproj" />
+    <Compile Include="..\LagoVista.VideoAssembly\VideoAssemblyRequestValidation.cs" Link="VideoAssembly\VideoAssemblyRequestValidation.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resources\VideoProcessorJob.yaml" />

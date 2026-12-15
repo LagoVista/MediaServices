@@ -9,6 +9,7 @@ using LagoVista.MediaServices.Models;
 using LagoVista.MediaServices.Services;
 using LagoVista.UserAdmin.Interfaces.Repos.Orgs;
 using LagoVista.UserAdmin.Models.Orgs;
+using LagoVista.VideoAssembly;
 using LagoVista.VideoAssembly.Contracts;
 using Newtonsoft.Json;
 using System;
@@ -113,12 +114,12 @@ namespace LagoVista.MediaServices.Managers
             var effectiveComposition = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
             var masterResult = await RefreshTrexelTemplateAsync(effectiveComposition, org, user);
             if (!masterResult.Successful)
-                return InvokeResult<VideoAssemblyPreparationResult>.FromError(masterResult.Errors[0].Message);
+                return masterResult.ToInvokeResult<VideoAssemblyPreparationResult>();
 
             var resolveResult = await ResolveReferencedBlocksAsync(effectiveComposition, org, user, cancellationToken);
             if (!resolveResult.Successful)
             {
-                return InvokeResult<VideoAssemblyPreparationResult>.FromError(resolveResult.Errors[0].Message);
+                return resolveResult.ToInvokeResult<VideoAssemblyPreparationResult>();
             }
 
             if (TrexelVideoDisclosurePolicy.AppliesTo(effectiveComposition))
@@ -152,6 +153,81 @@ namespace LagoVista.MediaServices.Managers
             if (!String.IsNullOrWhiteSpace(disclosureError))
                 return InvokeResult<VideoAssemblyPreparationResult>.FromError(disclosureError);
 
+            _adminLogger.Trace($"{this.Tag()} [ASSEMBLY BLOCK RESOLUTION STARTED] CompositionId={composition.Id}, BlockCount={composition.Blocks.Count}");
+            var blocksResult = await CreateAssemblyBlocksAsync(effectiveComposition, org, user, cancellationToken);
+            if (!blocksResult.Successful)
+            {
+                return blocksResult.ToInvokeResult<VideoAssemblyPreparationResult>();
+            }
+
+            _adminLogger.Trace($"{this.Tag()} [ASSEMBLY BLOCK RESOLUTION COMPLETED] CompositionId={composition.Id}, BlockCount={blocksResult.Result.Count}");
+
+            var backgroundAudioSourceResult = await ResolveOptionalAssemblySourceAsync(
+                effectiveComposition.BackgroundAudioMediaResource,
+                "composition background audio",
+                org,
+                user,
+                cancellationToken);
+
+            if (!backgroundAudioSourceResult.Successful)
+            {
+                return backgroundAudioSourceResult.ToInvokeResult<VideoAssemblyPreparationResult>();
+            }
+
+            var requestId = String.IsNullOrWhiteSpace(composition.AssemblyState?.RequestId) ? Guid.NewGuid().ToId().Value : composition.AssemblyState.RequestId;
+            var attemptId = Guid.NewGuid().ToId().Value;
+            var operationId = _operationJournal == null ? null : attemptId;
+            var request = new VideoAssemblyRequest
+            {
+                EngineeringOperationId = operationId,
+                RequestId = requestId,
+                AttemptId = attemptId,
+                ProductionId = composition.Id,
+                OrganizationId = org.Id,
+                OutputWidth = effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16 ? 1080
+                    : effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait4x5 || effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Square1x1 ? 1080
+                    : effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Landscape5x4 ? 1350 : 1920,
+                OutputHeight = effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16 ? 1920
+                    : effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait4x5 ? 1350
+                    : effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Square1x1 ? 1080
+                    : effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Landscape5x4 ? 1080 : 1080,
+                BackgroundAudio = backgroundAudioSourceResult.Result == null
+                    ? null
+                    : new VideoAssemblyAudio
+                    {
+                        Source = backgroundAudioSourceResult.Result,
+                        Volume = effectiveComposition.BackgroundAudioVolume,
+                        FadeInSeconds = effectiveComposition.BackgroundAudioFadeInSeconds,
+                        FadeOutSeconds = effectiveComposition.BackgroundAudioFadeOutSeconds,
+                        Loop = effectiveComposition.LoopBackgroundAudio
+                    },
+                Blocks = blocksResult.Result,
+                ExecutionOptions = new VideoAssemblyExecutionOptions
+                {
+                    UploadToObjectStorage = false,
+                    GenerateThumbnail = false,
+                    UploadToVimeo = false,
+                    SendCallbacks = false
+                }
+            };
+
+            // Check the complete resolved content before changing status or creating outputs.
+            // Validate a copy with reference markers cleared so model rules inspect template content.
+            var validationComposition = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(effectiveComposition));
+            foreach (var block in validationComposition.Blocks)
+            {
+                block.SourceBlockTemplate = null;
+                block.CompositionLabels = (block.CompositionLabels ?? new List<VideoCompositionTextLabel>()).Where(label => label != null).ToList();
+                foreach (var label in block.CompositionLabels)
+                    label.Text = ResolveCompositionLabelText(effectiveComposition, label);
+            }
+            var validationResult = new InvokeResult<VideoAssemblyPreparationResult>();
+            validationComposition.Validate(validationResult);
+            foreach (var error in VideoAssemblyRequestValidation.Validate(request))
+                validationResult.AddUserError(error);
+            if (!validationResult.Successful)
+                return validationResult;
+
             if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
             {
                 // Store the effective master layout too, so the composition editor and
@@ -180,27 +256,6 @@ namespace LagoVista.MediaServices.Managers
             composition.ErrorMessage = null;
 
             await _videoCompositionRepo.UpdateVideoCompositionAsync(composition);
-
-            _adminLogger.Trace($"{this.Tag()} [ASSEMBLY BLOCK RESOLUTION STARTED] CompositionId={composition.Id}, BlockCount={composition.Blocks.Count}");
-            var blocksResult = await CreateAssemblyBlocksAsync(effectiveComposition, org, user, cancellationToken);
-            if (!blocksResult.Successful)
-            {
-                return await ApplyPreparationFailureAsync(composition, blocksResult.Errors[0].Message);
-            }
-
-            _adminLogger.Trace($"{this.Tag()} [ASSEMBLY BLOCK RESOLUTION COMPLETED] CompositionId={composition.Id}, BlockCount={blocksResult.Result.Count}");
-
-            var backgroundAudioSourceResult = await ResolveOptionalAssemblySourceAsync(
-                composition.BackgroundAudioMediaResource,
-                "composition background audio",
-                org,
-                user,
-                cancellationToken);
-
-            if (!backgroundAudioSourceResult.Successful)
-            {
-                return await ApplyPreparationFailureAsync(composition, backgroundAudioSourceResult.Errors[0].Message);
-            }
 
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY OUTPUT MEDIA PREPARING] CompositionId={composition.Id}, ExistingMediaResourceId={composition.OutputMediaResource?.Id}");
             var outputMediaResource = await GetOrCreateOutputMediaResourceAsync(composition, org, user);
@@ -264,9 +319,6 @@ namespace LagoVista.MediaServices.Managers
                 }
             }
 
-            var requestId = String.IsNullOrWhiteSpace(composition.AssemblyState.RequestId) ? Guid.NewGuid().ToId().Value : composition.AssemblyState.RequestId;
-            var attemptId = Guid.NewGuid().ToId().Value;
-            var operationId = _operationJournal == null ? null : attemptId;
             var callbackAccessToken = CreateCallbackAccessToken();
             var callbackRegistration = new VideoProcessorCallbackRegistration
             {
@@ -286,69 +338,53 @@ namespace LagoVista.MediaServices.Managers
                 IsCompleted = false
             };
 
+            request.VideoDestination = new VideoMediaImportDestination
+            {
+                MediaResourceId = outputMediaResource.Id,
+                UploadUrl = videoDestinationResult.Result.UploadUrl,
+                StorageReferenceName = pendingRevision.StorageReferenceName,
+                FileName = pendingRevision.FileName,
+                ContentType = "video/mp4"
+            };
+            request.Callback = new VideoAssemblyCallbackSettings
+            {
+                Path = "/api/media/webhooks/video-assembly",
+                AccessToken = callbackAccessToken
+            };
+            request.Thumbnail = new VideoMediaImportThumbnail
+            {
+                Enabled = true,
+                TimeSeconds = thumbnailTimeSeconds,
+                Destination = new VideoMediaImportDestination
+                {
+                    MediaResourceId = outputMediaResource.Id,
+                    UploadUrl = thumbnailDestinationResult.Result.UploadUrl,
+                    StorageReferenceName = pendingRevision.ThumbnailStorageReferenceName,
+                    FileName = CreateThumbnailFileName(pendingRevision, outputMediaResource.Id),
+                    ContentType = "image/jpeg"
+                }
+            };
+            request.ExecutionOptions = new VideoAssemblyExecutionOptions
+            {
+                UploadToObjectStorage = true,
+                GenerateThumbnail = true,
+                UploadToVimeo = false,
+                SendCallbacks = true
+            };
+
+            var requestErrors = VideoAssemblyRequestValidation.Validate(request);
+            if (requestErrors.Count > 0)
+            {
+                await ApplyPreparationFailureAsync(composition, String.Join(" | ", requestErrors));
+                var failure = new InvokeResult<VideoAssemblyPreparationResult>();
+                foreach (var error in requestErrors)
+                    failure.AddUserError(error);
+                return failure;
+            }
+
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY CALLBACK REGISTERING] CompositionId={composition.Id}, MediaResourceId={outputMediaResource.Id}, RequestId={requestId}, AttemptId={attemptId}, ExpiresUtc={callbackRegistration.ExpiresUtc}");
             await _videoProcessorCallbackRegistrationStore.AddAsync(callbackRegistration, cancellationToken);
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY CALLBACK REGISTERED] CompositionId={composition.Id}, RequestId={requestId}, AttemptId={attemptId}");
-
-            var request = new VideoAssemblyRequest
-            {
-                EngineeringOperationId = operationId,
-                RequestId = requestId,
-                AttemptId = attemptId,
-                ProductionId = composition.Id,
-                OrganizationId = org.Id,
-                OutputWidth = composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16 ? 1080
-                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait4x5 || composition.AspectRatio?.Value == VideoProductionAspectRatio.Square1x1 ? 1080
-                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Landscape5x4 ? 1350 : 1920,
-                OutputHeight = composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16 ? 1920
-                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait4x5 ? 1350
-                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Square1x1 ? 1080
-                    : composition.AspectRatio?.Value == VideoProductionAspectRatio.Landscape5x4 ? 1080 : 1080,
-                BackgroundAudio = backgroundAudioSourceResult.Result == null
-                    ? null
-                    : new VideoAssemblyAudio
-                    {
-                        Source = backgroundAudioSourceResult.Result,
-                        Volume = composition.BackgroundAudioVolume,
-                        FadeInSeconds = composition.BackgroundAudioFadeInSeconds,
-                        FadeOutSeconds = composition.BackgroundAudioFadeOutSeconds,
-                        Loop = composition.LoopBackgroundAudio
-                    },
-                Blocks = blocksResult.Result,
-                VideoDestination = new VideoMediaImportDestination
-                {
-                    MediaResourceId = outputMediaResource.Id,
-                    UploadUrl = videoDestinationResult.Result.UploadUrl,
-                    StorageReferenceName = pendingRevision.StorageReferenceName,
-                    FileName = pendingRevision.FileName,
-                    ContentType = "video/mp4"
-                },
-                Callback = new VideoAssemblyCallbackSettings
-                {
-                    Path = "/api/media/webhooks/video-assembly",
-                    AccessToken = callbackAccessToken
-                },
-                Thumbnail = new VideoMediaImportThumbnail
-                {
-                    Enabled = true,
-                    TimeSeconds = thumbnailTimeSeconds,
-                    Destination = new VideoMediaImportDestination
-                    {
-                        MediaResourceId = outputMediaResource.Id,
-                        UploadUrl = thumbnailDestinationResult.Result.UploadUrl,
-                        StorageReferenceName = pendingRevision.ThumbnailStorageReferenceName,
-                        FileName = CreateThumbnailFileName(pendingRevision, outputMediaResource.Id),
-                        ContentType = "image/jpeg"
-                    }
-                },
-                ExecutionOptions = new VideoAssemblyExecutionOptions
-                {
-                    UploadToObjectStorage = true,
-                    GenerateThumbnail = true,
-                    UploadToVimeo = false,
-                    SendCallbacks = true
-                }
-            };
 
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY REQUEST STORING] CompositionId={composition.Id}, MediaResourceId={outputMediaResource.Id}, RequestId={requestId}, AttemptId={attemptId}, JobType={request.JobType}");
             var storedRequestResult = await _videoProcessorRequestStore.SaveAsync(org.Id, request.JobType.ToString(), requestId, attemptId, request, cancellationToken);
@@ -889,10 +925,18 @@ namespace LagoVista.MediaServices.Managers
 
         private async Task<InvokeResult> ResolveReferencedBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
         {
+            var result = new InvokeResult();
             var resolvedBlocks = new List<VideoCompositionBlock>();
-            foreach (var block in composition.Blocks)
+            var blocks = composition.Blocks.OrderBy(block => block?.SortOrder ?? 0).ToList();
+            for (var index = 0; index < blocks.Count; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var block = blocks[index];
+                if (block == null)
+                {
+                    result.AddUserError($"Blocks[{index}] is required.");
+                    continue;
+                }
                 if (block.SourceBlockTemplate == null || String.IsNullOrWhiteSpace(block.SourceBlockTemplate.Id))
                 {
                     resolvedBlocks.Add(block);
@@ -902,14 +946,16 @@ namespace LagoVista.MediaServices.Managers
                 var template = await _blockTemplateManager.GetVideoCompositionBlockTemplateAsync(block.SourceBlockTemplate.Id, org, user);
                 if (template == null || template.IsDeleted == true || !template.IsActive || template.Block == null)
                 {
-                    return InvokeResult.FromError($"Referenced block template '{block.SourceBlockTemplate.Id}' is unavailable for block '{block.Key}'.");
+                    result.AddUserError($"Blocks[{index}].SourceBlockTemplate value '{block.SourceBlockTemplate.Id}' is unavailable for block '{block.Key}'.");
+                    continue;
                 }
 
                 var compositionAspectRatio = composition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9;
                 var blockAspectRatio = template.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9;
                 if (blockAspectRatio != compositionAspectRatio)
                 {
-                    return InvokeResult.FromError($"Composition '{composition.Name}' is {compositionAspectRatio}, but referenced Block Template '{template.Name}' is {blockAspectRatio}. The scene must use a Block Template designed for the composition aspect ratio.");
+                    result.AddUserError($"Blocks[{index}].SourceBlockTemplate '{template.Name}' aspect ratio value {blockAspectRatio} must match composition aspect ratio {compositionAspectRatio}.");
+                    continue;
                 }
 
                 var resolved = JsonConvert.DeserializeObject<VideoCompositionBlock>(JsonConvert.SerializeObject(template.Block));
@@ -934,18 +980,12 @@ namespace LagoVista.MediaServices.Managers
                 if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
                     TrexelVideoDisclosurePolicy.MergeEditableSlots(resolved, block);
 
-                var validation = new ValidationResult();
-                resolved.Validate(validation);
-                if (!validation.Successful)
-                {
-                    return InvokeResult.FromError($"Referenced block template '{template.Name}' is invalid.");
-                }
-
                 resolvedBlocks.Add(resolved);
             }
 
-            composition.Blocks = resolvedBlocks;
-            return InvokeResult.Success;
+            if (result.Successful)
+                composition.Blocks = resolvedBlocks;
+            return result;
         }
 
         private async Task<InvokeResult<List<VideoAssemblyBlock>>> CreateAssemblyBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
@@ -1279,6 +1319,7 @@ namespace LagoVista.MediaServices.Managers
 
         private static VideoAssemblyTextLabel CreateAssemblyLabel(VideoComposition composition, VideoCompositionTextLabel label)
         {
+            if (label == null) return null;
             return new VideoAssemblyTextLabel
             {
                 Text = ResolveCompositionLabelText(composition, label),
