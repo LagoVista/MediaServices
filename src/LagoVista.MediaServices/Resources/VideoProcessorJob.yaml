@@ -11,6 +11,7 @@ metadata:
     lago.production-id: replace-with-production-id
     lago.request-id: replace-with-request-id
     lago.attempt-id: replace-with-attempt-id
+    lago.operation-id: replace-with-operation-id
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 5400
@@ -25,6 +26,7 @@ spec:
         lago.production-id: replace-with-production-id
         lago.request-id: replace-with-request-id
         lago.attempt-id: replace-with-attempt-id
+        lago.operation-id: replace-with-operation-id
     spec:
       serviceAccountName: video-processor
       automountServiceAccountToken: false
@@ -41,6 +43,11 @@ spec:
           args:
             - --request-url
             - replace-with-request-read-sas-url
+          env:
+            - name: VIDEO_ASSEMBLY_OPERATION_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['lago.operation-id']
           envFrom:
             - configMapRef:
                 name: video-processor-config

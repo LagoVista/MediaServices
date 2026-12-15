@@ -75,9 +75,11 @@ namespace LagoVista.VideoAssembly
                 var callback = CreateCallback(VideoAssemblyCallbackType.Progress, progress.Stage, progress.Message);
                 callback.BlockMilestone = progress.BlockMilestone;
                 callback.PercentComplete = progress.PercentComplete;
+                callback.FailureCode = progress.FailureCode;
+                callback.FailurePhase = progress.FailurePhase;
                 callback.BytesCompleted = progress.BytesCompleted;
                 callback.BytesTotal = progress.BytesTotal;
-                _pendingCallback = _pendingCallback.ContinueWith(_ => SendSafelyAsync(callback), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+                _pendingCallback = _pendingCallback.ContinueWith(_ => SendSafelyAsync(callback, _cancellationToken, false), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
             }
         }
 
@@ -90,7 +92,7 @@ namespace LagoVista.VideoAssembly
 
         public Task SendStartedAsync()
         {
-            return SendSafelyAsync(CreateCallback(VideoAssemblyCallbackType.Started, VideoAssemblyStage.Queued, "Video assembly worker started."));
+            return SendSafelyAsync(CreateCallback(VideoAssemblyCallbackType.Started, VideoAssemblyStage.Queued, "Video assembly worker started."), _cancellationToken, true);
         }
 
         public async Task SendCompletedAsync(VideoAssemblyResult result)
@@ -99,15 +101,17 @@ namespace LagoVista.VideoAssembly
             var callback = CreateCallback(VideoAssemblyCallbackType.Completed, VideoAssemblyStage.Completed, "Video assembly completed.");
             callback.PercentComplete = 100;
             callback.Outputs = result?.Outputs ?? new System.Collections.Generic.List<VideoProcessorOutputArtifact>();
-            await SendSafelyAsync(callback);
+            await SendSafelyAsync(callback, _cancellationToken, true);
         }
 
-        public async Task SendFailedAsync(string errorMessage, VideoAssemblyStage stage = VideoAssemblyStage.Failed)
+        public async Task SendFailedAsync(VideoAssemblyFailure failure, VideoAssemblyStage stage = VideoAssemblyStage.Failed)
         {
             await FlushAsync();
             var callback = CreateCallback(VideoAssemblyCallbackType.Failed, stage, "Video assembly failed.");
-            callback.ErrorMessage = errorMessage;
-            await SendSafelyAsync(callback);
+            callback.ErrorMessage = failure?.Message ?? "Video assembly failed.";
+            callback.FailureCode = failure?.Code ?? "VIDEO_ASSEMBLY_WORKER_FAILED";
+            callback.FailurePhase = failure?.Phase ?? "worker_execution";
+            await SendSafelyAsync(callback, CancellationToken.None, true);
         }
 
         public Task FlushAsync()
@@ -134,18 +138,21 @@ namespace LagoVista.VideoAssembly
             };
         }
 
-        private async Task SendSafelyAsync(VideoProcessorJobCallback callback)
+        private async Task SendSafelyAsync(VideoProcessorJobCallback callback, CancellationToken cancellationToken, bool required)
         {
             try
             {
-                await _callbackClient.SendAsync(_request.Callback, callback, _cancellationToken);
+                await _callbackClient.SendAsync(_request.Callback, callback, cancellationToken);
             }
-            catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                if (required) throw;
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"Callback delivery failed: {ex.Message}");
+                var failure = VideoAssemblyFailureNormalizer.Normalize("reporting_callback", ex);
+                Console.Error.WriteLine(VideoAssemblyFailureNormalizer.Format(failure, _request.EngineeringOperationId, _request.RequestId, _request.AttemptId));
+                if (required) throw new InvalidOperationException(VideoAssemblyFailureNormalizer.Format(failure, _request.EngineeringOperationId, _request.RequestId, _request.AttemptId));
             }
         }
 

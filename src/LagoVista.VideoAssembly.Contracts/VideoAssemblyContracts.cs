@@ -313,6 +313,8 @@ namespace LagoVista.VideoAssembly.Contracts
         public long? BytesTotal { get; set; }
         public List<VideoProcessorOutputArtifact> Outputs { get; set; } = new List<VideoProcessorOutputArtifact>();
         public string ErrorMessage { get; set; }
+        public string FailureCode { get; set; }
+        public string FailurePhase { get; set; }
         public string TimestampUtc { get; set; }
     }
 
@@ -390,5 +392,7 @@ namespace LagoVista.VideoAssembly.Contracts
         public int? OutputDurationSeconds { get; set; }
         public string Sha256 { get; set; }
         public string ErrorMessage { get; set; }
+        public string FailureCode { get; set; }
+        public string FailurePhase { get; set; }
     }
 }

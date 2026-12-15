@@ -34,6 +34,8 @@ namespace LagoVista.VideoAssembly
         public VideoAssemblyStage Stage { get; set; }
         public int? PercentComplete { get; set; }
         public string Message { get; set; }
+        public string FailureCode { get; set; }
+        public string FailurePhase { get; set; }
         public long? BytesCompleted { get; set; }
         public string OrganizationId { get; set; }
         public long? BytesTotal { get; set; }

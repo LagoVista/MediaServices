@@ -12,6 +12,7 @@ namespace LagoVista.MediaServices.Interfaces
 
     public sealed class VideoProcessorLaunchRequest
     {
+        public string EngineeringOperationId { get; set; }
         public VideoProcessorJobType JobType { get; set; }
         public string ProductionId { get; set; }
         public string RequestId { get; set; }

@@ -55,7 +55,7 @@ namespace LagoVista.VideoAssembly
 
                 for (var index = 0; index < request.Blocks.Count; index++)
                 {
-                    var segment = await TrackBlockAsync(request, index, "prepare", VideoAssemblyStage.DownloadingMedia, progress,
+                    var segment = await TrackBlockAsync(request, index, "adding_new_block", VideoAssemblyStage.DownloadingMedia, progress,
                         () => DownloadAndInspectAsync(request.Blocks[index], index, workspace, request, assemblyStartedUtc, progress, executionTimeout.Token));
                     totalInputBytes += segment.SourceSizeBytes;
                     totalDurationSeconds += segment.DurationSeconds;
@@ -83,7 +83,7 @@ namespace LagoVista.VideoAssembly
                 double normalizedDurationSeconds = 0;
                 for (var index = 0; index < segments.Count; index++)
                 {
-                    await TrackBlockAsync(request, index, "render", VideoAssemblyStage.NormalizingMedia, progress, async () =>
+                    await TrackBlockAsync(request, index, "rendering_block", VideoAssemblyStage.NormalizingMedia, progress, async () =>
                     {
                         await NormalizeAsync(request.OrganizationId, segments[index], index + 1, segments.Count, normalizedDurationSeconds, totalDurationSeconds, progress, executionTimeout.Token);
                         return true;
@@ -229,15 +229,16 @@ namespace LagoVista.VideoAssembly
             catch (Exception ex)
             {
                 if (_options.PreserveFailedWorkspace) workspace.Preserve = true;
-                progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.Failed, Message = ex.Message });
-                return new VideoAssemblyResult { Successful = false, OutputFilePath = workspace.Preserve ? workspace.OutputPath : null, ErrorMessage = ex.Message };
+                var failure = VideoAssemblyFailureNormalizer.Normalize(ex is VideoAssemblyPhaseException phaseException ? phaseException.Failure?.Phase : "assembling_video", ex);
+                progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.Failed, Message = failure.Message, FailureCode = failure.Code, FailurePhase = failure.Phase });
+                return new VideoAssemblyResult { Successful = false, OutputFilePath = workspace.Preserve ? workspace.OutputPath : null, ErrorMessage = failure.Message, FailureCode = failure.Code, FailurePhase = failure.Phase };
             }
         }
 
         private static async Task<T> TrackBlockAsync<T>(VideoAssemblyRequest request, int index, string phase, VideoAssemblyStage stage, IProgress<VideoAssemblyProgress> progress, Func<Task<T>> action)
         {
             var timer = System.Diagnostics.Stopwatch.StartNew();
-            void Report(string outcome, long? durationMs = null) => progress?.Report(new VideoAssemblyProgress
+            void Report(string outcome, long? durationMs = null, VideoAssemblyFailure failure = null) => progress?.Report(new VideoAssemblyProgress
             {
                 OrganizationId = request.OrganizationId,
                 Stage = stage,
@@ -252,7 +253,9 @@ namespace LagoVista.VideoAssembly
                     Phase = phase,
                     Outcome = outcome,
                     DurationMs = durationMs
-                }
+                },
+                FailureCode = failure?.Code,
+                FailurePhase = failure?.Phase
             });
             Report("started");
             try
@@ -261,10 +264,11 @@ namespace LagoVista.VideoAssembly
                 Report("completed", timer.ElapsedMilliseconds);
                 return result;
             }
-            catch
+            catch (Exception ex)
             {
-                Report("failed", timer.ElapsedMilliseconds);
-                throw;
+                var failure = VideoAssemblyFailureNormalizer.Normalize(phase, ex);
+                Report("failed", timer.ElapsedMilliseconds, failure);
+                throw new VideoAssemblyPhaseException(failure, ex);
             }
         }
 
@@ -335,8 +339,9 @@ namespace LagoVista.VideoAssembly
             catch (Exception ex)
             {
                 if (_options.PreserveFailedWorkspace) workspace.Preserve = true;
-                progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.Failed, Message = ex.Message });
-                return new VideoAssemblyResult { Successful = false, OutputFilePath = workspace.Preserve ? workspace.OutputPath : null, ErrorMessage = ex.Message };
+                var failure = VideoAssemblyFailureNormalizer.Normalize("publishing_video", ex);
+                progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.Failed, Message = failure.Message, FailureCode = failure.Code, FailurePhase = failure.Phase });
+                return new VideoAssemblyResult { Successful = false, OutputFilePath = workspace.Preserve ? workspace.OutputPath : null, ErrorMessage = failure.Message, FailureCode = failure.Code, FailurePhase = failure.Phase };
             }
         }
 

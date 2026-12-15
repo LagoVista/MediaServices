@@ -695,6 +695,7 @@ namespace LagoVista.MediaServices.Managers
             {
                 var launchResult = await _videoProcessorLauncher.LaunchAsync(new VideoProcessorLaunchRequest
                 {
+                    EngineeringOperationId = operationId,
                     JobType = request.JobType,
                     ProductionId = composition.Id,
                     RequestId = requestId,

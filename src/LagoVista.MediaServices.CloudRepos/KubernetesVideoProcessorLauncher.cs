@@ -125,6 +125,7 @@ namespace LagoVista.MediaServices.Services
             return yaml
                 .Replace("video-processor-replace-with-attempt-id", jobName)
                 .Replace("replace-with-job-type", ToLabelValue(request.JobType.ToString()))
+                .Replace("replace-with-operation-id", ToLabelValue(request.EngineeringOperationId))
                 .Replace("replace-with-production-id", ToLabelValue(request.ProductionId))
                 .Replace("replace-with-request-id", ToLabelValue(request.RequestId))
                 .Replace("replace-with-attempt-id", ToLabelValue(request.AttemptId))
