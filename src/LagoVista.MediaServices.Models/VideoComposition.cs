@@ -1221,6 +1221,9 @@ namespace LagoVista.MediaServices.Models
         public string RequestedUtc { get; set; }
         public string MediaResourceId { get; set; }
         public string ProviderAssetId { get; set; }
+        public string Outcome { get; set; }
+        public string CompletedUtc { get; set; }
+        public int BlockCount { get; set; }
     }
 
     public sealed class VideoCompositionAssemblyState

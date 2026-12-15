@@ -200,6 +200,16 @@ namespace LagoVista.MediaServices.Managers
                     break;
             }
 
+            if (!String.IsNullOrWhiteSpace(registration.EngineeringOperationId) &&
+                (callback.Type == VideoAssemblyCallbackType.Completed || callback.Type == VideoAssemblyCallbackType.Failed))
+            {
+                var attempt = composition.AssemblyHistory?.FirstOrDefault(item => item.EngineeringOperationId == registration.EngineeringOperationId);
+                if (attempt != null)
+                {
+                    attempt.Outcome = callback.Type == VideoAssemblyCallbackType.Completed ? "succeeded" : "failed";
+                    attempt.CompletedUtc = callbackTimestamp;
+                }
+            }
             await _videoCompositionRepo.UpdateVideoCompositionAsync(composition);
             if (_operationJournal != null && !String.IsNullOrWhiteSpace(registration.EngineeringOperationId))
                 await _operationJournal.RecordCallbackAsync(registration, callback, stageChanged, isVimeoPublish, cancellationToken);

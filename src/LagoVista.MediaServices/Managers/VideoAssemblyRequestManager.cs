@@ -409,8 +409,14 @@ namespace LagoVista.MediaServices.Managers
                     var launchError = String.Join(" | ", launchResult.Errors.Select(error =>
                         String.IsNullOrWhiteSpace(error.Details) ? error.Message : $"{error.Message} Details={error.Details}"));
                     _adminLogger.Trace($"{this.Tag()} [ASSEMBLY PROCESSOR LAUNCH FAILED] CompositionId={composition.Id}, RequestId={requestId}, AttemptId={attemptId}, Error={launchError}");
+                    if (operationId != null)
+                    {
+                        var attempt = composition.AssemblyHistory.First(item => item.EngineeringOperationId == operationId);
+                        attempt.Outcome = "failed";
+                        attempt.CompletedUtc = UtcTimestamp.Now.Value;
+                        await _operationJournal.FailDispatchAsync(org.Id, operationId, launchError, cancellationToken);
+                    }
                     var failure = await ApplyPreparationFailureAsync(composition, launchError);
-                    if (operationId != null) await _operationJournal.FailDispatchAsync(org.Id, operationId, launchError, cancellationToken);
                     return failure;
                 }
 
@@ -699,8 +705,14 @@ namespace LagoVista.MediaServices.Managers
                 if (!launchResult.Successful)
                 {
                     var launchError = String.Join(" | ", launchResult.Errors.Select(error => error.Message));
+                    if (operationId != null)
+                    {
+                        var attempt = composition.AssemblyHistory.First(item => item.EngineeringOperationId == operationId);
+                        attempt.Outcome = "failed";
+                        attempt.CompletedUtc = UtcTimestamp.Now.Value;
+                        await _operationJournal.FailDispatchAsync(org.Id, operationId, launchError, cancellationToken);
+                    }
                     var failure = await ApplyPreparationFailureAsync(composition, launchError);
-                    if (operationId != null) await _operationJournal.FailDispatchAsync(org.Id, operationId, launchError, cancellationToken);
                     return failure;
                 }
 
@@ -1356,7 +1368,8 @@ namespace LagoVista.MediaServices.Managers
                 AttemptId = attemptId,
                 Kind = kind,
                 RequestedUtc = UtcTimestamp.Now.Value,
-                MediaResourceId = mediaResourceId
+                MediaResourceId = mediaResourceId,
+                BlockCount = kind == "publish" ? 0 : composition.Blocks?.Count ?? 0
             });
         }
 
