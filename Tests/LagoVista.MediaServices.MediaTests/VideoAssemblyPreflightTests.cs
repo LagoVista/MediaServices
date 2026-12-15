@@ -120,7 +120,7 @@ namespace LagoVista.MediaServices.MediaTests
         [DataRow(1080, 1920)]
         [DataRow(1920, 1080)]
         [DataRow(1080, 1080)]
-        public void ImageScenesCoverFrameWithoutChangingOrdinaryVideoFit(int width, int height)
+        public void BaseImageAndVideoScenesCoverFrame(int width, int height)
         {
             var service = typeof(LagoVista.VideoAssembly.FfmpegVideoAssemblyService);
             var segmentType = service.GetNestedType("VideoAssemblySegment", BindingFlags.NonPublic);
@@ -134,7 +134,37 @@ namespace LagoVista.MediaServices.MediaTests
             StringAssert.Contains(imageFilter, $"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}");
             block.Type = Renderer.VideoAssemblyBlockType.Video;
             var videoFilter = (string)filter.Invoke(null, new[] { segment });
-            StringAssert.Contains(videoFilter, $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}");
+            Assert.AreEqual(imageFilter, videoFilter);
+        }
+
+        [TestMethod]
+        public void StandaloneAnimatedBackgroundDoesNotInheritPresenterOfficeBackground()
+        {
+            var composition = Composition(VideoProductionAspectRatio.Portrait9x16);
+            composition.BackgroundMediaResource = EntityHeader.Create(MediaId, "Office background");
+            var block = new VideoCompositionBlock
+            {
+                Type = VideoCompositionBlockType.Video,
+                Role = VideoCompositionBlockRole.None,
+                MediaResource = EntityHeader.Create(TemplateId, "Star Background Animated")
+            };
+            var media = new MediaResource { Name = "Star Background Animated", MimeType = "video/mp4" };
+            var resolve = typeof(VideoAssemblyRequestManager).GetMethod("ResolveBlockBackground", BindingFlags.NonPublic | BindingFlags.Static);
+            EntityHeader Background(MediaResource source) => (EntityHeader)resolve.Invoke(null, new object[] { composition, block, source });
+
+            Assert.IsNull(Background(media), "An ordinary animated scene must not be treated as a presenter.");
+            media.SourceEntityType = nameof(VideoProduction);
+            Assert.AreSame(composition.BackgroundMediaResource, Background(media), "Generated presenters inherit the composition background.");
+            media.SourceEntityType = null;
+            block.Role = VideoCompositionBlockRole.Content;
+            Assert.AreSame(composition.BackgroundMediaResource, Background(media));
+            Assert.AreSame(composition.BackgroundMediaResource, Background(null));
+            block.Role = VideoCompositionBlockRole.None;
+            block.PresenterPositionY = 1;
+            Assert.AreSame(composition.BackgroundMediaResource, Background(media), "Preserve existing manually positioned presenter layout.");
+            block.PresenterPositionY = 0.5;
+            block.BackgroundMediaResource = EntityHeader.Create(TemplateId, "Explicit background");
+            Assert.AreSame(block.BackgroundMediaResource, Background(media), "Explicit overrides take precedence.");
         }
 
         [TestMethod]

@@ -988,6 +988,22 @@ namespace LagoVista.MediaServices.Managers
             return result;
         }
 
+        private static EntityHeader ResolveBlockBackground(VideoComposition composition, VideoCompositionBlock block, MediaResource sourceMedia)
+        {
+            if (block.Type != VideoCompositionBlockType.Video) return null;
+            if (!String.IsNullOrWhiteSpace(block.BackgroundMediaResource?.Id)) return block.BackgroundMediaResource;
+
+            // A standalone scene video is itself the background. Only presenter scenes
+            // (including existing explicitly positioned sources) inherit the composition background.
+            if (sourceMedia == null ||
+                block.Role == VideoCompositionBlockRole.Content ||
+                String.Equals(sourceMedia.SourceEntityType, nameof(VideoProduction), StringComparison.OrdinalIgnoreCase) ||
+                block.PresenterScale != 1.0 || block.PresenterPositionX != 0.5 || block.PresenterPositionY != 0.5)
+                return composition.BackgroundMediaResource;
+
+            return null;
+        }
+
         private async Task<InvokeResult<List<VideoAssemblyBlock>>> CreateAssemblyBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
         {
             var assemblyBlocks = new List<VideoAssemblyBlock>();
@@ -998,6 +1014,7 @@ namespace LagoVista.MediaServices.Managers
                 _adminLogger.Trace($"{this.Tag()} [ASSEMBLY BLOCK RESOLVING] CompositionId={composition.Id}, BlockKey={block.Key}, SortOrder={block.SortOrder}, BlockType={block.Type}, MediaResourceId={block.MediaResource?.Id}");
 
                 VideoAssemblySource source = null;
+                MediaResource sourceMedia = null;
                 var hasSource = block.MediaResource != null && !String.IsNullOrWhiteSpace(block.MediaResource.Id);
 
                 if (hasSource)
@@ -1021,6 +1038,7 @@ namespace LagoVista.MediaServices.Managers
                     }
 
                     source = sourceResult.Result;
+                    sourceMedia = mediaResource;
                     _adminLogger.Trace($"{this.Tag()} [ASSEMBLY SOURCE URL CREATED] CompositionId={composition.Id}, BlockKey={block.Key}, MediaResourceId={mediaResource.Id}, FileName={source.FileName}, ContentType={source.ContentType}");
                 }
                 else
@@ -1039,9 +1057,7 @@ namespace LagoVista.MediaServices.Managers
                 }
 
                 VideoAssemblySource backgroundSource = null;
-                var effectiveBackground = block.Type == VideoCompositionBlockType.Video
-                    ? block.BackgroundMediaResource ?? composition.BackgroundMediaResource
-                    : null;
+                var effectiveBackground = ResolveBlockBackground(composition, block, sourceMedia);
 
                 if (effectiveBackground != null && !String.IsNullOrWhiteSpace(effectiveBackground.Id))
                 {
