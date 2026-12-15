@@ -30,6 +30,7 @@ namespace LagoVista.VideoAssembly
 
     public sealed class VideoAssemblyProgress
     {
+        public VideoAssemblyBlockMilestone BlockMilestone { get; set; }
         public VideoAssemblyStage Stage { get; set; }
         public int? PercentComplete { get; set; }
         public string Message { get; set; }

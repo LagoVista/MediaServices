@@ -279,8 +279,19 @@ namespace LagoVista.VideoAssembly.Contracts
         public bool PreserveDownloadedFile { get; set; }
     }
 
+    public sealed class VideoAssemblyBlockMilestone
+    {
+        public int BlockNumber { get; set; }
+        public int BlockCount { get; set; }
+        public string BlockKey { get; set; }
+        public string Phase { get; set; }
+        public string Outcome { get; set; }
+        public long? DurationMs { get; set; }
+    }
+
     public sealed class VideoProcessorJobCallback
     {
+        public VideoAssemblyBlockMilestone BlockMilestone { get; set; }
         public string Version { get; set; } = VideoAssemblyContractVersions.Current;
         public VideoProcessorJobType JobType { get; set; }
         public string RequestId { get; set; }

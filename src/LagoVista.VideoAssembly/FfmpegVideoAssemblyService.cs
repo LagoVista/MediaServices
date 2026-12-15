@@ -55,7 +55,8 @@ namespace LagoVista.VideoAssembly
 
                 for (var index = 0; index < request.Blocks.Count; index++)
                 {
-                    var segment = await DownloadAndInspectAsync(request.Blocks[index], index, workspace, request, assemblyStartedUtc, progress, executionTimeout.Token);
+                    var segment = await TrackBlockAsync(request, index, "prepare", VideoAssemblyStage.DownloadingMedia, progress,
+                        () => DownloadAndInspectAsync(request.Blocks[index], index, workspace, request, assemblyStartedUtc, progress, executionTimeout.Token));
                     totalInputBytes += segment.SourceSizeBytes;
                     totalDurationSeconds += segment.DurationSeconds;
 
@@ -82,7 +83,11 @@ namespace LagoVista.VideoAssembly
                 double normalizedDurationSeconds = 0;
                 for (var index = 0; index < segments.Count; index++)
                 {
-                    await NormalizeAsync(request.OrganizationId, segments[index], index + 1, segments.Count, normalizedDurationSeconds, totalDurationSeconds, progress, executionTimeout.Token);
+                    await TrackBlockAsync(request, index, "render", VideoAssemblyStage.NormalizingMedia, progress, async () =>
+                    {
+                        await NormalizeAsync(request.OrganizationId, segments[index], index + 1, segments.Count, normalizedDurationSeconds, totalDurationSeconds, progress, executionTimeout.Token);
+                        return true;
+                    });
                     normalizedDurationSeconds += segments[index].DurationSeconds;
                 }
                 await ConcatenateAsync(request.OrganizationId, segments, workspace, progress, executionTimeout.Token);
@@ -226,6 +231,38 @@ namespace LagoVista.VideoAssembly
                 if (_options.PreserveFailedWorkspace) workspace.Preserve = true;
                 progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.Failed, Message = ex.Message });
                 return new VideoAssemblyResult { Successful = false, OutputFilePath = workspace.Preserve ? workspace.OutputPath : null, ErrorMessage = ex.Message };
+            }
+        }
+
+        private static async Task<T> TrackBlockAsync<T>(VideoAssemblyRequest request, int index, string phase, VideoAssemblyStage stage, IProgress<VideoAssemblyProgress> progress, Func<Task<T>> action)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            void Report(string outcome, long? durationMs = null) => progress?.Report(new VideoAssemblyProgress
+            {
+                OrganizationId = request.OrganizationId,
+                Stage = stage,
+                Message = $"Block {index + 1} of {request.Blocks.Count} ({request.Blocks[index].Key}) - {phase} {outcome}",
+                BlockMilestone = new VideoAssemblyBlockMilestone
+                {
+                    BlockNumber = index + 1,
+                    BlockCount = request.Blocks.Count,
+                    BlockKey = request.Blocks[index].Key,
+                    Phase = phase,
+                    Outcome = outcome,
+                    DurationMs = durationMs
+                }
+            });
+            Report("started");
+            try
+            {
+                var result = await action();
+                Report("completed", timer.ElapsedMilliseconds);
+                return result;
+            }
+            catch
+            {
+                Report("failed", timer.ElapsedMilliseconds);
+                throw;
             }
         }
 

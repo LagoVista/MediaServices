@@ -35,7 +35,7 @@ namespace LagoVista.VideoAssembly
 
             lock (_syncRoot)
             {
-                if (progress.Stage == VideoAssemblyStage.NormalizingMedia)
+                if (progress.BlockMilestone == null && progress.Stage == VideoAssemblyStage.NormalizingMedia)
                 {
                     // One live notification per 5% milestone per block (plus 100%).
                     var block = progress.Message?.Split(new[] { " - " }, StringSplitOptions.None)[0] ?? String.Empty;
@@ -68,11 +68,12 @@ namespace LagoVista.VideoAssembly
                 var stageChanged = _lastReportedStage != progress.Stage;
                 var uploadProgress = progress.BytesTotal.GetValueOrDefault() > 0 && progress.PercentComplete.HasValue;
                 var progressBucket = uploadProgress ? Math.Clamp(progress.PercentComplete.Value, 0, 100) / 10 : -1;
-                if (!stageChanged && (!uploadProgress || progressBucket <= _lastCallbackProgressBucket)) return;
+                if (progress.BlockMilestone == null && !stageChanged && (!uploadProgress || progressBucket <= _lastCallbackProgressBucket)) return;
 
                 _lastReportedStage = progress.Stage;
                 _lastCallbackProgressBucket = progressBucket;
                 var callback = CreateCallback(VideoAssemblyCallbackType.Progress, progress.Stage, progress.Message);
+                callback.BlockMilestone = progress.BlockMilestone;
                 callback.PercentComplete = progress.PercentComplete;
                 callback.BytesCompleted = progress.BytesCompleted;
                 callback.BytesTotal = progress.BytesTotal;
