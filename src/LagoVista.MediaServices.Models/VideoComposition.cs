@@ -493,6 +493,8 @@ namespace LagoVista.MediaServices.Models
 
         public VideoCompositionAssemblyState AssemblyState { get; set; } = new VideoCompositionAssemblyState();
 
+        public List<VideoCompositionOperationReference> AssemblyHistory { get; set; } = new List<VideoCompositionOperationReference>();
+
         public string VimeoFolderUri { get; set; }
 
         public string VimeoFolderAssignedUtc { get; set; }
@@ -1210,8 +1212,20 @@ namespace LagoVista.MediaServices.Models
         }
     }
 
+    public sealed class VideoCompositionOperationReference
+    {
+        public string EngineeringOperationId { get; set; }
+        public string RequestId { get; set; }
+        public string AttemptId { get; set; }
+        public string Kind { get; set; }
+        public string RequestedUtc { get; set; }
+        public string MediaResourceId { get; set; }
+        public string ProviderAssetId { get; set; }
+    }
+
     public sealed class VideoCompositionAssemblyState
     {
+        public string EngineeringOperationId { get; set; }
         public string RequestId { get; set; }
 
         public string AttemptId { get; set; }

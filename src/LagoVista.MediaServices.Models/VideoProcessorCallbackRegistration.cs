@@ -8,6 +8,7 @@ namespace LagoVista.MediaServices.Models
         public string JobType { get; set; }
         public string RequestId { get; set; }
         public string AttemptId { get; set; }
+        public string EngineeringOperationId { get; set; }
         public string ProductionId { get; set; }
         public string MediaResourceId { get; set; }
         public string ProviderVideoId { get; set; }

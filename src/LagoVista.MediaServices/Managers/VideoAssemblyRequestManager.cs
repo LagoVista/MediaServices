@@ -42,14 +42,16 @@ namespace LagoVista.MediaServices.Managers
         private readonly IAppConfig _appConfig;
         private readonly ICacheProvider _cacheProvider;
         private readonly IMediaLibraryRepo _mediaLibraryRepo;
+        private readonly IVideoAssemblyOperationJournal _operationJournal;
 
         public VideoAssemblyRequestManager(IVideoCompositionRepo videoCompositionRepo, IMediaServicesManager mediaServicesManager, IMediaServicesRepo mediaServicesRepo, IVideoAssemblyMediaSourceResolver mediaSourceResolver, 
             IVideoProcessorStorageUrlService videoProcessorStorageUrlService, IVideoProcessorRequestStore videoProcessorRequestStore, IVideoProcessorCallbackRegistrationStore videoProcessorCallbackRegistrationStore, 
             IVideoProcessorLauncher videoProcessorLauncher, IVimeoVideoService vimeoVideoService, IOrganizationLoaderRepo organizationLoaderRepo, ISecureStorage secureStorage, 
             IMediaLibraryRepo mediaLibraryRepo, ICacheProvider cacheProvider, IVideoCompositionBlockTemplateManager blockTemplateManager,
-            IVideoCompositionTemplateManager compositionTemplateManager, ICoreAppServices coreAppServices)
+            IVideoCompositionTemplateManager compositionTemplateManager, ICoreAppServices coreAppServices, IVideoAssemblyOperationJournal operationJournal = null)
         {
             _videoCompositionRepo = videoCompositionRepo ?? throw new ArgumentNullException(nameof(videoCompositionRepo));
+            _operationJournal = operationJournal;
             _blockTemplateManager = blockTemplateManager ?? throw new ArgumentNullException(nameof(blockTemplateManager));
             _compositionTemplateManager = compositionTemplateManager ?? throw new ArgumentNullException(nameof(compositionTemplateManager));
             _mediaServicesManager = mediaServicesManager ?? throw new ArgumentNullException(nameof(mediaServicesManager));
@@ -264,11 +266,13 @@ namespace LagoVista.MediaServices.Managers
 
             var requestId = String.IsNullOrWhiteSpace(composition.AssemblyState.RequestId) ? Guid.NewGuid().ToId().Value : composition.AssemblyState.RequestId;
             var attemptId = Guid.NewGuid().ToId().Value;
+            var operationId = _operationJournal == null ? null : attemptId;
             var callbackAccessToken = CreateCallbackAccessToken();
             var callbackRegistration = new VideoProcessorCallbackRegistration
             {
                 PartitionKey = requestId,
                 RowKey = attemptId,
+                EngineeringOperationId = operationId,
                 OrganizationId = org.Id,
                 JobType = VideoProcessorJobType.VideoAssembly.ToString(),
                 RequestId = requestId,
@@ -288,6 +292,7 @@ namespace LagoVista.MediaServices.Managers
 
             var request = new VideoAssemblyRequest
             {
+                EngineeringOperationId = operationId,
                 RequestId = requestId,
                 AttemptId = attemptId,
                 ProductionId = composition.Id,
@@ -358,8 +363,11 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyRequestStorageReferenceName = storedRequestResult.Result.StorageReferenceName;
             composition.AssemblyRequestBlobUrl = storedRequestResult.Result.BlobUrl;
             composition.AssemblyRequestUrl = storedRequestResult.Result.RequestUrl;
+            composition.AssemblyState = new VideoCompositionAssemblyState();
+            composition.AssemblyState.EngineeringOperationId = operationId;
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
+            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
             composition.AssemblyState.PercentComplete = 5;
@@ -401,7 +409,9 @@ namespace LagoVista.MediaServices.Managers
                     var launchError = String.Join(" | ", launchResult.Errors.Select(error =>
                         String.IsNullOrWhiteSpace(error.Details) ? error.Message : $"{error.Message} Details={error.Details}"));
                     _adminLogger.Trace($"{this.Tag()} [ASSEMBLY PROCESSOR LAUNCH FAILED] CompositionId={composition.Id}, RequestId={requestId}, AttemptId={attemptId}, Error={launchError}");
-                    return await ApplyPreparationFailureAsync(composition, launchError);
+                    var failure = await ApplyPreparationFailureAsync(composition, launchError);
+                    if (operationId != null) await _operationJournal.FailDispatchAsync(org.Id, operationId, launchError, cancellationToken);
+                    return failure;
                 }
 
                 composition.AssemblyLaunchProvider = launchResult.Result.Provider;
@@ -587,11 +597,13 @@ namespace LagoVista.MediaServices.Managers
 
             var requestId = Guid.NewGuid().ToId().Value;
             var attemptId = Guid.NewGuid().ToId().Value;
+            var operationId = _operationJournal == null ? null : attemptId;
             var callbackAccessToken = CreateCallbackAccessToken();
             var callbackRegistration = new VideoProcessorCallbackRegistration
             {
                 PartitionKey = requestId,
                 RowKey = attemptId,
+                EngineeringOperationId = operationId,
                 OrganizationId = org.Id,
                 JobType = VideoProcessorJobType.VideoAssembly.ToString(),
                 RequestId = requestId,
@@ -609,6 +621,7 @@ namespace LagoVista.MediaServices.Managers
 
             var request = new VideoAssemblyRequest
             {
+                EngineeringOperationId = operationId,
                 RequestId = requestId,
                 AttemptId = attemptId,
                 ProductionId = composition.Id,
@@ -646,8 +659,11 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyRequestBlobUrl = storedRequestResult.Result.BlobUrl;
             composition.AssemblyRequestUrl = storedRequestResult.Result.RequestUrl;
             composition.AssemblyState = composition.AssemblyState ?? new VideoCompositionAssemblyState();
+            composition.AssemblyState = new VideoCompositionAssemblyState();
+            composition.AssemblyState.EngineeringOperationId = operationId;
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
+            await StartOperationAsync(composition, requestId, attemptId, operationId, "publish", publishedMediaResource.Id, cancellationToken);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
             composition.AssemblyState.PercentComplete = 5;
@@ -680,7 +696,13 @@ namespace LagoVista.MediaServices.Managers
                     RequestUrl = storedRequestResult.Result.RequestUrl
                 }, cancellationToken);
 
-                if (!launchResult.Successful) return launchResult.ToInvokeResult<VideoAssemblyPreparationResult>();
+                if (!launchResult.Successful)
+                {
+                    var launchError = String.Join(" | ", launchResult.Errors.Select(error => error.Message));
+                    var failure = await ApplyPreparationFailureAsync(composition, launchError);
+                    if (operationId != null) await _operationJournal.FailDispatchAsync(org.Id, operationId, launchError, cancellationToken);
+                    return failure;
+                }
 
                 composition.AssemblyLaunchProvider = launchResult.Result.Provider;
                 composition.AssemblyLaunchId = launchResult.Result.LaunchId;
@@ -1076,6 +1098,8 @@ namespace LagoVista.MediaServices.Managers
 
                 assemblyBlocks.Add(new VideoAssemblyBlock
                 {
+                    BlockId = block.Id,
+                    BlockName = block.SourceBlockTemplate?.Text ?? block.Key,
                     Key = block.Key,
                     Type = block.Type == VideoCompositionBlockType.Video ? VideoAssemblyBlockType.Video : VideoAssemblyBlockType.Image,
                     Source = source,
@@ -1318,6 +1342,22 @@ namespace LagoVista.MediaServices.Managers
             }
 
             return $"{mediaResourceId}-thumbnail.jpg";
+        }
+
+        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken)
+        {
+            if (operationId == null) return;
+            await _operationJournal.StartAsync(composition.OwnerOrganization.Id, composition.Id, operationId, kind, cancellationToken);
+            composition.AssemblyHistory = composition.AssemblyHistory ?? new List<VideoCompositionOperationReference>();
+            composition.AssemblyHistory.Add(new VideoCompositionOperationReference
+            {
+                EngineeringOperationId = operationId,
+                RequestId = requestId,
+                AttemptId = attemptId,
+                Kind = kind,
+                RequestedUtc = UtcTimestamp.Now.Value,
+                MediaResourceId = mediaResourceId
+            });
         }
 
         private async Task<InvokeResult<VideoAssemblyPreparationResult>> ApplyPreparationFailureAsync(VideoComposition composition, string message)

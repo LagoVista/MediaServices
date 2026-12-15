@@ -23,10 +23,12 @@ namespace LagoVista.MediaServices.Managers
         private readonly INotificationPublisher _notificationPublisher;
         private readonly ILogger _adminLogger;
         private readonly IBillingEventRecorder _billingEventRecorder;
+        private readonly IVideoAssemblyOperationJournal _operationJournal;
 
-        public VideoAssemblyCallbackHandler(IVideoCompositionRepo videoCompositionRepo, IBillingEventRecorder billingEventRecorder, IMediaServicesRepo mediaServicesRepo, IVideoProcessorCallbackRegistrationStore callbackRegistrationStore, ICoreAppServices coreAppServices)
+        public VideoAssemblyCallbackHandler(IVideoCompositionRepo videoCompositionRepo, IBillingEventRecorder billingEventRecorder, IMediaServicesRepo mediaServicesRepo, IVideoProcessorCallbackRegistrationStore callbackRegistrationStore, ICoreAppServices coreAppServices, IVideoAssemblyOperationJournal operationJournal = null)
         {
             _videoCompositionRepo = videoCompositionRepo ?? throw new ArgumentNullException(nameof(videoCompositionRepo));
+            _operationJournal = operationJournal;
             _billingEventRecorder = billingEventRecorder ?? throw new ArgumentNullException(nameof(billingEventRecorder));
             _mediaServicesRepo = mediaServicesRepo ?? throw new ArgumentNullException(nameof(mediaServicesRepo));
             _callbackRegistrationStore = callbackRegistrationStore ?? throw new ArgumentNullException(nameof(callbackRegistrationStore));
@@ -111,6 +113,12 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoComposition>.FromError($"Could not find video composition '{callback.ProductionId}'.");
             }
 
+            if (!String.Equals(composition.OwnerOrganization?.Id, registration.OrganizationId, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult<VideoComposition>.FromError("Video assembly callback organization does not match the composition.");
+            if (!String.IsNullOrWhiteSpace(callback.EngineeringOperationId) &&
+                !String.Equals(callback.EngineeringOperationId, registration.EngineeringOperationId, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult<VideoComposition>.FromError("Video assembly callback operation does not match the registered attempt.");
+
             composition.AssemblyState = composition.AssemblyState ?? new VideoCompositionAssemblyState();
 
             if (!String.Equals(composition.AssemblyState.RequestId, callback.RequestId, StringComparison.OrdinalIgnoreCase) || !String.Equals(composition.AssemblyState.AttemptId, callback.AttemptId, StringComparison.OrdinalIgnoreCase))
@@ -123,6 +131,7 @@ namespace LagoVista.MediaServices.Managers
             var callbackTimestamp = String.IsNullOrWhiteSpace(callback.TimestampUtc) ? UtcTimestamp.Now.Value : callback.TimestampUtc;
             var isVimeoPublish = composition.PublishedVideoMediaResource != null && String.Equals(composition.PublishedVideoMediaResource.Id, callback.MediaResourceId, StringComparison.OrdinalIgnoreCase);
 
+            var stageChanged = composition.AssemblyState.Stage != MapStage(callback.Stage);
             composition.AssemblyState.Stage = MapStage(callback.Stage);
             composition.AssemblyState.PercentComplete = callback.PercentComplete;
             composition.AssemblyState.Message = callback.Message;
@@ -156,6 +165,11 @@ namespace LagoVista.MediaServices.Managers
                     }
 
                     var completedVideoOutput = mediaResourceUpdateResult.Result;
+                    if (isVimeoPublish)
+                    {
+                        var history = composition.AssemblyHistory?.FirstOrDefault(item => item.EngineeringOperationId == registration.EngineeringOperationId);
+                        if (history != null) history.ProviderAssetId = completedVideoOutput.ExternalId;
+                    }
                     if (!isVimeoPublish)
                     {
                         await _billingEventRecorder.RecordUsageAsync( BillingEventType.VideoAssembly, completedVideoOutput.DurationSeconds.Value, $"Video Composition Assembly, {composition.Name}, Duration: {completedVideoOutput.DurationSeconds.Value}", composition.OwnerOrganization, composition.LastUpdatedBy);
@@ -187,6 +201,8 @@ namespace LagoVista.MediaServices.Managers
             }
 
             await _videoCompositionRepo.UpdateVideoCompositionAsync(composition);
+            if (_operationJournal != null && !String.IsNullOrWhiteSpace(registration.EngineeringOperationId))
+                await _operationJournal.RecordCallbackAsync(registration, callback, stageChanged, isVimeoPublish, cancellationToken);
             await PublishVideoCompositionUpdatedAsync(composition);
 
             registration.LastSequence = callback.Sequence;

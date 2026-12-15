@@ -244,6 +244,8 @@ namespace LagoVista.VideoAssembly
                 Message = $"Block {index + 1} of {request.Blocks.Count} ({request.Blocks[index].Key}) - {phase} {outcome}",
                 BlockMilestone = new VideoAssemblyBlockMilestone
                 {
+                    BlockId = request.Blocks[index].BlockId,
+                    BlockName = request.Blocks[index].BlockName,
                     BlockNumber = index + 1,
                     BlockCount = request.Blocks.Count,
                     BlockKey = request.Blocks[index].Key,

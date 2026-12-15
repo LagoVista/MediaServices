@@ -120,6 +120,7 @@ namespace LagoVista.VideoAssembly
             return new VideoProcessorJobCallback
             {
                 Version = _request.Version,
+                EngineeringOperationId = _request.EngineeringOperationId,
                 JobType = VideoProcessorJobType.VideoAssembly,
                 RequestId = _request.RequestId,
                 AttemptId = _request.AttemptId,

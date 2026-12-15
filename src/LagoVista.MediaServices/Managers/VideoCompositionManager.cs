@@ -51,6 +51,15 @@ namespace LagoVista.MediaServices.Managers
             ValidationCheck(composition, Actions.Update);
             await AuthorizeAsync(composition, AuthorizeResult.AuthorizeActions.Update, user, org);
 
+            // Operation references are server-owned and must survive edits from a stale editor.
+            var persisted = await _repo.GetVideoCompositionAsync(composition.Id);
+            if (persisted != null)
+            {
+                composition.AssemblyHistory = persisted.AssemblyHistory;
+                if (!String.IsNullOrWhiteSpace(persisted.AssemblyState?.EngineeringOperationId))
+                    composition.AssemblyState = persisted.AssemblyState;
+            }
+
             if (composition.OutputMediaResource != null && !String.IsNullOrWhiteSpace(composition.OutputMediaResource.Id) && composition.OutputMediaLibrary != null && !String.IsNullOrWhiteSpace(composition.OutputMediaLibrary.Id))
             {
                 var mediaResource = await _mediaRepo.GetMediaResourceRecordAsync(composition.OutputMediaResource.Id);
