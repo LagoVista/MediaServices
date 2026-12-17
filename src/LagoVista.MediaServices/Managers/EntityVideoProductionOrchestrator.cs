@@ -59,7 +59,9 @@ namespace LagoVista.MediaServices.Managers
                 return await FailAsync(request, $"Could not find entity '{request.EntityId}'.");
             }
 
-            var info = source.Source.VideoCompositionInfo;
+            var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
+            var portrait = IsPortrait(request.DeliverableKey);
+            var deliverable = portrait ? FindPortrait(info) ?? new EntityVideoCompositionDeliverable { Key = "portrait", Name = "Portrait" } : null;
             var videoAvatarId = !String.IsNullOrWhiteSpace(request.VideoAvatarId)
                 ? request.VideoAvatarId
                 : info?.VideoAvatar?.Id;
@@ -89,9 +91,10 @@ namespace LagoVista.MediaServices.Managers
             }
 
             VideoProduction production = null;
-            if (info?.VideoProduction != null && !String.IsNullOrWhiteSpace(info.VideoProduction.Id))
+            var productionReference = portrait ? deliverable.VideoProduction : info.VideoProduction;
+            if (!String.IsNullOrWhiteSpace(productionReference?.Id))
             {
-                production = await _videoProductionManager.GetVideoProductionAsync(info.VideoProduction.Id, org, user).ConfigureAwait(false);
+                production = await _videoProductionManager.GetVideoProductionAsync(productionReference.Id, org, user).ConfigureAwait(false);
             }
 
             if (production != null && IsActive(production.Status))
@@ -157,6 +160,13 @@ namespace LagoVista.MediaServices.Managers
             }
 
             ApplyProductionSettings(production, source, avatar, selectedLook, voice, request, user);
+            if (portrait)
+            {
+                production.SourceDeliverableId = deliverable.Id;
+                production.Name = $"{source.Entity.Name} Portrait Presenter Video";
+                production.VideoName = production.Name;
+                production.Settings.AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Portrait9x16);
+            }
 
             InvokeResult<VideoProduction> saveResult;
             if (isNewProduction)
@@ -173,10 +183,21 @@ namespace LagoVista.MediaServices.Managers
                 return await FailAsync(request, saveResult.Errors[0].Message, production: production.ToEntityHeader());
             }
 
-            info = info ?? new EntityVideoCompositionInfo();
-            info.VideoAvatar = avatar.ToEntityHeader();
-            info.VideoProduction = production.ToEntityHeader();
-            info.ActiveRunId = request.RunId;
+            if (portrait)
+            {
+                deliverable.VideoAvatar = avatar.ToEntityHeader();
+                deliverable.VideoProduction = production.ToEntityHeader();
+                deliverable.ActiveRunId = request.RunId;
+                info.Deliverables ??= new System.Collections.Generic.List<EntityVideoCompositionDeliverable>();
+                if (FindPortrait(info) == null)
+                    info.Deliverables.Add(deliverable);
+            }
+            else
+            {
+                info.VideoAvatar = avatar.ToEntityHeader();
+                info.VideoProduction = production.ToEntityHeader();
+                info.ActiveRunId = request.RunId;
+            }
 
             var patchResult = await _entityCompositionManager.PatchVideoCompositionInfoAsync(request.EntityType, request.EntityId, info, org, user, cancellationToken).ConfigureAwait(false);
             if (!patchResult.Successful)
@@ -221,6 +242,7 @@ namespace LagoVista.MediaServices.Managers
                 EntityType = request.EntityType,
                 EntityId = request.EntityId,
                 VideoAvatarId = request.VideoAvatarId,
+                DeliverableKey = request.DeliverableKey,
                 RunId = request.RunId
             };
 
@@ -233,7 +255,9 @@ namespace LagoVista.MediaServices.Managers
             }
 
             var info = source.Source.VideoCompositionInfo;
-            var productionId = info?.VideoProduction?.Id;
+            var portrait = IsPortrait(request.DeliverableKey);
+            var deliverable = portrait ? FindPortrait(info) : null;
+            var productionId = portrait ? deliverable?.VideoProduction?.Id : info?.VideoProduction?.Id;
             if (String.IsNullOrWhiteSpace(productionId))
             {
                 return await FailAsync(progressRequest, "Create and complete the presenter video before creating the composition.");
@@ -283,6 +307,9 @@ namespace LagoVista.MediaServices.Managers
                 return await FailAsync(progressRequest, $"Could not find video composition template '{request.CompositionTemplateId}'.", production: production.ToEntityHeader());
             }
 
+            if (portrait && template.AspectRatio?.Value != VideoProductionAspectRatio.Portrait9x16)
+                return await FailAsync(progressRequest, "Choose a 9:16 portrait composition template.", production: production.ToEntityHeader());
+
             var templateResult = ValidateTemplate(template);
             if (!templateResult.Successful)
             {
@@ -290,7 +317,8 @@ namespace LagoVista.MediaServices.Managers
             }
 
             VideoComposition composition;
-            if (info?.Composition == null || String.IsNullOrWhiteSpace(info.Composition.Id))
+            var compositionReference = portrait ? deliverable?.Composition : info?.Composition;
+            if (String.IsNullOrWhiteSpace(compositionReference?.Id))
             {
                 var videoAvatarId = !String.IsNullOrWhiteSpace(request.VideoAvatarId)
                     ? request.VideoAvatarId
@@ -301,7 +329,10 @@ namespace LagoVista.MediaServices.Managers
                     EntityType = request.EntityType,
                     EntityId = request.EntityId,
                     CompositionTemplateId = request.CompositionTemplateId,
-                    VideoAvatarId = videoAvatarId
+                    VideoAvatarId = videoAvatarId,
+                    DeliverableId = deliverable?.Id,
+                    DeliverableKey = deliverable?.Key,
+                    DeliverableName = deliverable?.Name
                 }, org, user, cancellationToken).ConfigureAwait(false);
 
                 if (!createResult.Successful)
@@ -313,10 +344,10 @@ namespace LagoVista.MediaServices.Managers
             }
             else
             {
-                composition = await _compositionManager.GetVideoCompositionAsync(info.Composition.Id, org, user).ConfigureAwait(false);
+                composition = await _compositionManager.GetVideoCompositionAsync(compositionReference.Id, org, user).ConfigureAwait(false);
                 if (composition == null)
                 {
-                    return await FailAsync(progressRequest, $"Could not find bound video composition '{info.Composition.Id}'.", info.Composition, production.ToEntityHeader());
+                    return await FailAsync(progressRequest, $"Could not find bound video composition '{compositionReference.Id}'.", compositionReference, production.ToEntityHeader());
                 }
 
                 // Do not replace a composition while an assembly or Vimeo job
@@ -384,10 +415,24 @@ namespace LagoVista.MediaServices.Managers
 
             source = await _entityCompositionManager.GetSourceAsync(request.EntityType, request.EntityId, org, user, cancellationToken).ConfigureAwait(false);
             info = source?.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
-            info.VideoProduction = production.ToEntityHeader();
-            info.CompositionTemplate = template.ToEntityHeader();
-            info.TemplateVersion = template.Version;
-            info.ActiveRunId = request.RunId;
+            if (portrait)
+            {
+                deliverable = FindPortrait(info);
+                if (deliverable == null)
+                    return await FailAsync(progressRequest, "The portrait deliverable could not be reloaded.", composition.ToEntityHeader(), production.ToEntityHeader());
+                deliverable.VideoProduction = production.ToEntityHeader();
+                deliverable.Composition = composition.ToEntityHeader();
+                deliverable.CompositionTemplate = template.ToEntityHeader();
+                deliverable.TemplateVersion = template.Version;
+                deliverable.ActiveRunId = request.RunId;
+            }
+            else
+            {
+                info.VideoProduction = production.ToEntityHeader();
+                info.CompositionTemplate = template.ToEntityHeader();
+                info.TemplateVersion = template.Version;
+                info.ActiveRunId = request.RunId;
+            }
 
             var patchResult = await _entityCompositionManager.PatchVideoCompositionInfoAsync(request.EntityType, request.EntityId, info, org, user, cancellationToken).ConfigureAwait(false);
             if (!patchResult.Successful)
@@ -399,6 +444,11 @@ namespace LagoVista.MediaServices.Managers
             await PublishAsync(progressRequest, workspace.Stage, workspace.Message, workspace.Composition, workspace.VideoProduction);
             return InvokeResult<EntityVideoProductionWorkspace>.Create(workspace);
         }
+
+        private static bool IsPortrait(string key) => String.Equals(key, "portrait", StringComparison.OrdinalIgnoreCase);
+
+        private static EntityVideoCompositionDeliverable FindPortrait(EntityVideoCompositionInfo info) =>
+            info?.Deliverables?.FirstOrDefault(item => IsPortrait(item?.Key));
 
         private static void ApplyProductionSettings(
             VideoProduction production,
@@ -440,6 +490,8 @@ namespace LagoVista.MediaServices.Managers
             if (String.IsNullOrWhiteSpace(request.EntityType)) return InvokeResult.FromError("Entity type is required.");
             if (String.IsNullOrWhiteSpace(request.EntityId)) return InvokeResult.FromError("Entity id is required.");
             if (String.IsNullOrWhiteSpace(request.RunId)) return InvokeResult.FromError("Run id is required.");
+            if (!String.IsNullOrWhiteSpace(request.DeliverableKey) && !IsPortrait(request.DeliverableKey))
+                return InvokeResult.FromError("Unsupported production deliverable key.");
             return InvokeResult.Success;
         }
 
@@ -450,6 +502,8 @@ namespace LagoVista.MediaServices.Managers
             if (String.IsNullOrWhiteSpace(request.EntityId)) return InvokeResult.FromError("Entity id is required.");
             if (String.IsNullOrWhiteSpace(request.CompositionTemplateId)) return InvokeResult.FromError("Composition template id is required.");
             if (String.IsNullOrWhiteSpace(request.RunId)) return InvokeResult.FromError("Run id is required.");
+            if (!String.IsNullOrWhiteSpace(request.DeliverableKey) && !IsPortrait(request.DeliverableKey))
+                return InvokeResult.FromError("Unsupported production deliverable key.");
             return InvokeResult.Success;
         }
 
@@ -520,6 +574,7 @@ namespace LagoVista.MediaServices.Managers
                 RunId = request.RunId,
                 EntityType = request.EntityType,
                 EntityId = request.EntityId,
+                DeliverableKey = request.DeliverableKey,
                 Stage = stage,
                 Message = message,
                 Composition = composition?.ToEntityHeader(),
@@ -560,6 +615,7 @@ namespace LagoVista.MediaServices.Managers
                     RunId = request.RunId,
                     EntityType = request.EntityType,
                     EntityId = request.EntityId,
+                    DeliverableKey = request.DeliverableKey,
                     Stage = stage,
                     Message = message,
                     Composition = composition,
@@ -605,7 +661,13 @@ namespace LagoVista.MediaServices.Managers
             var org = production.OwnerOrganization;
             var user = production.LastUpdatedBy ?? production.CreatedBy;
             var source = await _entityCompositionManager.GetSourceAsync(production.TargetEntityType, production.TargetEntityId, org, user, cancellationToken).ConfigureAwait(false);
-            var compositionId = source?.Source.VideoCompositionInfo?.Composition?.Id;
+            var info = source?.Source.VideoCompositionInfo;
+            var compositionId = String.IsNullOrWhiteSpace(production.SourceDeliverableId)
+                ? info?.Composition?.Id
+                : info?.Deliverables?.FirstOrDefault(item => String.Equals(item.Id, production.SourceDeliverableId, StringComparison.OrdinalIgnoreCase))?.Composition?.Id;
+            // The presenter may finish before the initial portrait composition is created.
+            if (!String.IsNullOrWhiteSpace(production.SourceDeliverableId) && String.IsNullOrWhiteSpace(compositionId))
+                return InvokeResult.Success;
             if (String.IsNullOrWhiteSpace(compositionId))
             {
                 return InvokeResult.FromError("The target entity is not bound to a video composition.");

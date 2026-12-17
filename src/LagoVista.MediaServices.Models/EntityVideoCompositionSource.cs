@@ -197,6 +197,9 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class PrepareEntityVideoProductionRequest
     {
+        // Omit for the existing default (landscape) production.
+        public string DeliverableKey { get; set; }
+
         public string EntityType { get; set; }
 
         public string EntityId { get; set; }
@@ -208,6 +211,8 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class CreateEntityVideoCompositionFromProductionRequest
     {
+        public string DeliverableKey { get; set; }
+
         public string EntityType { get; set; }
 
         public string EntityId { get; set; }
@@ -221,6 +226,8 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class EntityVideoProductionWorkspace
     {
+        public string DeliverableKey { get; set; }
+
         public string RunId { get; set; }
 
         public string EntityType { get; set; }

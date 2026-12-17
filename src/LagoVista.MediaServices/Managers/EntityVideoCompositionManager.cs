@@ -94,7 +94,7 @@ namespace LagoVista.MediaServices.Managers
             }
 
             if (!String.IsNullOrWhiteSpace(request.DeliverableId) &&
-                existingInfo?.Deliverables?.Any(item => String.Equals(item.Id, request.DeliverableId, StringComparison.OrdinalIgnoreCase)) == true)
+                existingInfo?.Deliverables?.Any(item => String.Equals(item.Id, request.DeliverableId, StringComparison.OrdinalIgnoreCase) && !String.IsNullOrWhiteSpace(item.Composition?.Id)) == true)
             {
                 return InvokeResult<VideoComposition>.FromError($"Video deliverable '{request.DeliverableId}' already exists for entity '{source.Entity.Name}'.");
             }
@@ -230,19 +230,24 @@ namespace LagoVista.MediaServices.Managers
             if (!String.IsNullOrWhiteSpace(request.DeliverableId))
             {
                 info.Deliverables = info.Deliverables ?? new List<EntityVideoCompositionDeliverable>();
-                info.Deliverables.Add(new EntityVideoCompositionDeliverable
+                var deliverable = info.Deliverables.FirstOrDefault(item => String.Equals(item.Id, request.DeliverableId, StringComparison.OrdinalIgnoreCase));
+                if (deliverable == null)
                 {
-                    Id = request.DeliverableId.Trim(),
-                    Key = String.IsNullOrWhiteSpace(request.DeliverableKey) ? request.DeliverableId.Trim() : request.DeliverableKey.Trim(),
-                    Name = String.IsNullOrWhiteSpace(request.DeliverableName) ? composition.Name : request.DeliverableName.Trim(),
-                    Locale = composition.DefaultLocale,
-                    SourceEntityProperty = request.SourceEntityProperty,
-                    Composition = composition.ToEntityHeader(),
-                    CompositionTemplate = template.ToEntityHeader(),
-                    VideoAvatar = videoAvatar,
-                    TemplateVersion = template.Version,
-                    SourceContentSha256 = sourceContentSha256
-                });
+                    deliverable = new EntityVideoCompositionDeliverable
+                    {
+                        Id = request.DeliverableId.Trim(),
+                        Key = String.IsNullOrWhiteSpace(request.DeliverableKey) ? request.DeliverableId.Trim() : request.DeliverableKey.Trim(),
+                        Name = String.IsNullOrWhiteSpace(request.DeliverableName) ? composition.Name : request.DeliverableName.Trim()
+                    };
+                    info.Deliverables.Add(deliverable);
+                }
+                deliverable.Locale = composition.DefaultLocale;
+                deliverable.SourceEntityProperty = request.SourceEntityProperty;
+                deliverable.Composition = composition.ToEntityHeader();
+                deliverable.CompositionTemplate = template.ToEntityHeader();
+                deliverable.VideoAvatar = videoAvatar;
+                deliverable.TemplateVersion = template.Version;
+                deliverable.SourceContentSha256 = sourceContentSha256;
             }
             else
             {
