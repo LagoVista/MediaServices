@@ -62,6 +62,40 @@ namespace LagoVista.MediaServices.Managers
             var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
             var portrait = IsPortrait(request.DeliverableKey);
             var deliverable = portrait ? FindPortrait(info) ?? new EntityVideoCompositionDeliverable { Key = "portrait", Name = "Portrait" } : null;
+            if (request.ReuseLandscapePresenter)
+            {
+                if (!portrait)
+                    return await FailAsync(request, "Landscape presenter reuse is available for the portrait deliverable.");
+                if (String.IsNullOrWhiteSpace(info.VideoProduction?.Id))
+                    return await FailAsync(request, "Create a landscape presenter video before reusing it.");
+                if (!String.IsNullOrWhiteSpace(deliverable.VideoProduction?.Id) &&
+                    !String.Equals(deliverable.VideoProduction.Id, info.VideoProduction.Id, StringComparison.OrdinalIgnoreCase))
+                    return await FailAsync(request, "This portrait already has a dedicated presenter production.");
+
+                var landscapeProduction = await _videoProductionManager.GetVideoProductionAsync(info.VideoProduction.Id, org, user).ConfigureAwait(false);
+                if (landscapeProduction == null ||
+                    (landscapeProduction.Status?.Value != VideoProductionStatus.ProviderVideoReady &&
+                     landscapeProduction.Status?.Value != VideoProductionStatus.Completed) ||
+                    String.IsNullOrWhiteSpace(landscapeProduction.FinalVideoMediaResource?.Id))
+                    return await FailAsync(request, "The landscape presenter must finish rendering and importing before it can be reused.");
+
+                deliverable.VideoProduction = landscapeProduction.ToEntityHeader();
+                deliverable.VideoAvatar = landscapeProduction.VideoAvatar ?? info.VideoAvatar;
+                deliverable.ActiveRunId = request.RunId;
+                info.Deliverables ??= new System.Collections.Generic.List<EntityVideoCompositionDeliverable>();
+                if (FindPortrait(info) == null)
+                    info.Deliverables.Add(deliverable);
+
+                var reuseResult = await _entityCompositionManager.PatchVideoCompositionInfoAsync(request.EntityType, request.EntityId, info, org, user, cancellationToken).ConfigureAwait(false);
+                if (!reuseResult.Successful)
+                    return await FailAsync(request, reuseResult.Errors[0].Message);
+
+                var reused = CreateWorkspace(request, EntityVideoProductionStage.ProductionReady,
+                    "Using the completed landscape presenter. Select a portrait template and create the composition.", null, landscapeProduction);
+                await PublishAsync(request, reused.Stage, reused.Message, null, reused.VideoProduction);
+                return InvokeResult<EntityVideoProductionWorkspace>.Create(reused);
+            }
+
             var videoAvatarId = !String.IsNullOrWhiteSpace(request.VideoAvatarId)
                 ? request.VideoAvatarId
                 : info?.VideoAvatar?.Id;
@@ -92,6 +126,11 @@ namespace LagoVista.MediaServices.Managers
 
             VideoProduction production = null;
             var productionReference = portrait ? deliverable.VideoProduction : info.VideoProduction;
+            // A shared landscape presenter is read-only in the portrait path.
+            // Explicit generation creates a new portrait production, leaving the original untouched.
+            if (portrait && String.Equals(productionReference?.Id, info.VideoProduction?.Id, StringComparison.OrdinalIgnoreCase))
+                productionReference = null;
+
             if (!String.IsNullOrWhiteSpace(productionReference?.Id))
             {
                 production = await _videoProductionManager.GetVideoProductionAsync(productionReference.Id, org, user).ConfigureAwait(false);

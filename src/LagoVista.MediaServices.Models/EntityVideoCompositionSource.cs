@@ -200,6 +200,9 @@ namespace LagoVista.MediaServices.Models
         // Omit for the existing default (landscape) production.
         public string DeliverableKey { get; set; }
 
+        // Bind a completed landscape presenter instead of submitting a new render.
+        public bool ReuseLandscapePresenter { get; set; }
+
         public string EntityType { get; set; }
 
         public string EntityId { get; set; }
