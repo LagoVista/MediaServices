@@ -1171,6 +1171,39 @@ namespace LagoVista.MediaServices.Managers
             return response;
         }
 
+        // A move changes only organization metadata on the latest persisted record.
+        // It does not round-trip the full media document or its storage token through the browser.
+        public async Task<InvokeResult<MediaResourceSummary>> MoveMediaResourceAsync(string id, string sourceLibraryId, string destinationLibraryId, string parentFolderId, EntityHeader org, EntityHeader user)
+        {
+            if (String.IsNullOrWhiteSpace(id) || String.IsNullOrWhiteSpace(sourceLibraryId) || String.IsNullOrWhiteSpace(destinationLibraryId))
+                return InvokeResult<MediaResourceSummary>.FromError("Source resource and both library IDs are required.");
+            var resource = await _mediaRepo.GetMediaResourceForMoveAsync(id);
+            if (resource == null || resource.IsDeleted == true)
+                return InvokeResult<MediaResourceSummary>.FromError("The media resource no longer exists.");
+            if (resource.OwnerOrganization?.Id != org.Id)
+                throw new NotAuthorizedException("Only the owning organization may move a media resource.");
+            await AuthorizeAsync(resource, AuthorizeActions.Update, user, org);
+            if (resource.MediaLibrary?.Id != sourceLibraryId)
+                return InvokeResult<MediaResourceSummary>.FromError("The resource has moved to another library. Refresh and try again.");
+            if (resource.IsFolder && sourceLibraryId != destinationLibraryId)
+                return InvokeResult<MediaResourceSummary>.FromError("Moving folders between libraries is not supported.");
+            parentFolderId = String.IsNullOrWhiteSpace(parentFolderId) ? null : parentFolderId;
+            resource.MediaLibrary = EntityHeader.Create(destinationLibraryId, "Library");
+            resource.ParentFolder = parentFolderId == null ? null : EntityHeader.Create(parentFolderId, "Folder");
+            await ValidateFolderDestinationAsync(resource, org, user);
+            resource.LastUpdatedBy = user;
+            resource.LastUpdatedDate = UtcTimestamp.Now;
+            try
+            {
+                await _mediaRepo.MoveMediaResourceRecordAsync(resource);
+            }
+            catch (LagoVista.CloudStorage.Exceptions.ContentModifiedException)
+            {
+                return InvokeResult<MediaResourceSummary>.FromError("The media resource was modified. Refresh and try again.");
+            }
+            return InvokeResult<MediaResourceSummary>.Create(resource.CreateSummary());
+        }
+
         public async Task<InvokeResult<MediaResourceSummary>> UpdateMediaResourceRecordAsync(MediaResource resource, EntityHeader org, EntityHeader user)
         {
             var existing = await _mediaRepo.GetMediaResourceRecordAsync(resource.Id);

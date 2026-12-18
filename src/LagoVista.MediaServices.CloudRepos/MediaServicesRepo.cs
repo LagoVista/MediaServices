@@ -26,10 +26,12 @@ namespace LagoVista.MediaServices.CloudRepos
         private readonly ICloudFileStorageClient _fileStorage;
         private readonly ICacheProvider _cacheProvider;
         private readonly INotificationPublisher _notificationPublisher;
+        private readonly IDocumentStorageClient _mediaStorage;
 
         public MediaServicesRepo(ICloudFileStorageClient fileStorage, IDocumentCloudCachedServices services, INotificationPublisher notificationPublisher) : base(services)
         {
             _logger = services.AdminLogger;
+            _mediaStorage = services.DocumentStorageClientProvider.GetClient();
             _cacheProvider = services.CacheProvider ?? throw new ArgumentNullException(nameof(services.CacheProvider));
             _notificationPublisher = notificationPublisher ?? throw new ArgumentNullException(nameof(notificationPublisher));
             _fileStorage = fileStorage ?? throw new ArgumentNullException(nameof(fileStorage));
@@ -108,9 +110,8 @@ namespace LagoVista.MediaServices.CloudRepos
                     throw new InvalidOperationException("A media resource cannot change organizations.");
                 if (previous.IsFolder != resource.IsFolder)
                     throw new InvalidOperationException("A folder cannot be converted to or from a media file.");
-                if ((previous.IsFolder || previous.ParentFolder != null || resource.ParentFolder != null) &&
-                    previous.MediaLibrary?.Id != resource.MediaLibrary?.Id)
-                    throw new InvalidOperationException("Moving resources between libraries is not supported.");
+                if (previous.IsFolder && previous.MediaLibrary?.Id != resource.MediaLibrary?.Id)
+                    throw new InvalidOperationException("Moving folders between libraries is not supported.");
             }
 
             if (resource.IsFolder && String.IsNullOrWhiteSpace(resource.MediaLibrary?.Id))
@@ -141,7 +142,7 @@ namespace LagoVista.MediaServices.CloudRepos
             }
         }
 
-        private async Task SaveResourceAsync(MediaResource resource, bool allowCreate)
+        private async Task SaveResourceAsync(MediaResource resource, bool allowCreate, bool forceCheckEtag = false)
         {
             var change = await WithHierarchyLockAsync(resource.OwnerOrganization?.Id, async () =>
             {
@@ -160,7 +161,7 @@ namespace LagoVista.MediaServices.CloudRepos
 
                 await ValidateHierarchyAsync(resource, previous);
                 var hierarchyEdit = previous.IsFolder || previous.ParentFolder != null || resource.ParentFolder != null;
-                await UpsertDocumentAsync(resource, checkEtag: hierarchyEdit);
+                await UpsertDocumentAsync(resource, checkEtag: forceCheckEtag || hierarchyEdit);
                 return MediaResourceChangedNotification.Create(previous, resource);
             });
             await PublishResourceChangedAsync(change);
@@ -238,6 +239,10 @@ namespace LagoVista.MediaServices.CloudRepos
         {
             return SaveResourceAsync(updated, true);
         }
+
+        public Task<MediaResource> GetMediaResourceForMoveAsync(string id) => GetDocumentAsync(id, null, false);
+
+        public Task MoveMediaResourceRecordAsync(MediaResource resource) => SaveResourceAsync(resource, false, true);
 
         public Task UpdateMediaResourceRecordAsync(MediaResource updated)
         {
@@ -406,19 +411,32 @@ namespace LagoVista.MediaServices.CloudRepos
             return base.QuerySummaryAsync<MediaResourceSummary, MediaResource>(qry => (qry.IsPublic == true || qry.OwnerOrganization.Id == orgId) && qry.MediaLibrary.Id == libraryId && (qry.ResourceType == null || qry.ResourceType.Id != MediaResource.DeviceResourceTypes_Folder), med => med.Name, listRequest);
         }
 
-        public Task<ListResponse<MediaResourceSummary>> GetImmediateChildrenAsync(string orgId, string libraryId, string parentFolderId, ListRequest listRequest)
+        public async Task<ListResponse<MediaResourceSummary>> GetImmediateChildrenAsync(string orgId, string libraryId, string parentFolderId, ListRequest listRequest)
         {
             // Use a unique sort key for repeatable offset pages. A null parent also
             // matches legacy documents with no ParentFolder in Mongo storage.
-            if (parentFolderId == null)
-                return QuerySummaryAsync<MediaResourceSummary, MediaResource>(
+            var response = parentFolderId == null
+                ? await QuerySummaryAsync<MediaResourceSummary, MediaResource>(
                     item => item.OwnerOrganization.Id == orgId && item.MediaLibrary.Id == libraryId && item.ParentFolder == null,
+                    item => item.Id, listRequest)
+                : await QuerySummaryAsync<MediaResourceSummary, MediaResource>(
+                    item => item.OwnerOrganization.Id == orgId && item.MediaLibrary.Id == libraryId &&
+                        item.ParentFolder != null && item.ParentFolder.Id == parentFolderId,
                     item => item.Id, listRequest);
-
-            return QuerySummaryAsync<MediaResourceSummary, MediaResource>(
-                item => item.OwnerOrganization.Id == orgId && item.MediaLibrary.Id == libraryId &&
-                    item.ParentFolder != null && item.ParentFolder.Id == parentFolderId,
-                item => item.Id, listRequest);
+            if (!response.Successful || response.Model == null) return response;
+            var folders = response.Model.Where(item => item.IsFolder).ToList();
+            if (folders.Count == 0) return response;
+            var folderIds = folders.Select(item => item.Id.ToString()).ToArray();
+            // One lookup for the page; only folder records are read, not media bytes.
+            var children = await _mediaStorage.QueryAsync<MediaResource>(item =>
+                item.OwnerOrganization.Id == orgId && item.MediaLibrary.Id == libraryId &&
+                item.IsDeleted != true && !item.IsDraft &&
+                item.ResourceType != null && item.ResourceType.Id == MediaResource.DeviceResourceTypes_Folder &&
+                item.ParentFolder != null && folderIds.Contains(item.ParentFolder.Id));
+            var expandable = new HashSet<string>((children ?? Enumerable.Empty<MediaResource>()).Select(item => item.ParentFolder.Id));
+            foreach (var folder in folders)
+                folder.HasChildFolders = expandable.Contains(folder.Id.ToString());
+            return response;
         }
 
         public Task<ListResponse<MediaResourceSummary>> GetResourcesForMediaTypeKeyLibrary(string orgId, string mediaTypeKey, ListRequest listRequest)

@@ -62,6 +62,6 @@ namespace LagoVista.MediaServices.Models
         FactoryUrl: "/api/media/library/factory", GetListUrl: "/api/media/libraries", GetUrl: "/api/media/library/{id}", SaveUrl: "/api/media/library", DeleteUrl: "/api/media/library/{id}")]
     public class MediaLibrarySummary : SummaryData
     {
-
+        public bool? HasChildFolders { get; set; }
     }
 }

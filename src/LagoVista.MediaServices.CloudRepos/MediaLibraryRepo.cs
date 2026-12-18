@@ -19,8 +19,11 @@ namespace LagoVista.MediaServices.CloudRepos
 {
     public class MediaLibraryRepo : DocumentDBRepoBase<MediaLibrary>, IMediaLibraryRepo
     {
+        private readonly IDocumentStorageClient _mediaStorage;
+
         public MediaLibraryRepo(IDocumentCloudCachedServices services) : base(services)
         {
+            _mediaStorage = services.DocumentStorageClientProvider.GetClient();
         }
 
         public Task AddMediaLibraryAsync(MediaLibrary mediaLibrary)
@@ -33,14 +36,30 @@ namespace LagoVista.MediaServices.CloudRepos
             return this.DeleteDocumentAsync(id);
         }
 
-        public Task<ListResponse<MediaLibrarySummary>> GetMediaLibrariesForCustomerAsync(string orgId, string customerId, ListRequest listRequest)
+        public async Task<ListResponse<MediaLibrarySummary>> GetMediaLibrariesForCustomerAsync(string orgId, string customerId, ListRequest listRequest)
         {
-            return base.QuerySummaryAsync<MediaLibrarySummary, MediaLibrary>(qry => qry.Customer.Id == customerId &&  qry.OwnerOrganization.Id == orgId, med => med.Name, listRequest);
+            var response = await base.QuerySummaryAsync<MediaLibrarySummary, MediaLibrary>(qry => qry.Customer.Id == customerId && qry.OwnerOrganization.Id == orgId, med => med.Name, listRequest);
+            return await PopulateFolderHintsAsync(orgId, response);
         }
 
-        public Task<ListResponse<MediaLibrarySummary>> GetMediaLibrariesForOrgsAsync(string orgId, ListRequest listRequest)
+        public async Task<ListResponse<MediaLibrarySummary>> GetMediaLibrariesForOrgsAsync(string orgId, ListRequest listRequest)
         {
-            return base.QuerySummaryAsync<MediaLibrarySummary, MediaLibrary>(qry => qry.IsPublic == true || qry.OwnerOrganization.Id == orgId, med=>med.Name, listRequest);
+            var response = await base.QuerySummaryAsync<MediaLibrarySummary, MediaLibrary>(qry => qry.IsPublic == true || qry.OwnerOrganization.Id == orgId, med => med.Name, listRequest);
+            return await PopulateFolderHintsAsync(orgId, response);
+        }
+
+        private async Task<ListResponse<MediaLibrarySummary>> PopulateFolderHintsAsync(string orgId, ListResponse<MediaLibrarySummary> response)
+        {
+            if (!response.Successful || response.Model == null || !response.Model.Any()) return response;
+            var libraryIds = response.Model.Select(item => item.Id.ToString()).ToArray();
+            var roots = await _mediaStorage.QueryAsync<MediaResource>(item =>
+                item.OwnerOrganization.Id == orgId && item.IsDeleted != true && !item.IsDraft &&
+                item.ResourceType != null && item.ResourceType.Id == MediaResource.DeviceResourceTypes_Folder &&
+                item.ParentFolder == null && item.MediaLibrary != null && libraryIds.Contains(item.MediaLibrary.Id));
+            var expandable = new HashSet<string>((roots ?? Enumerable.Empty<MediaResource>()).Select(item => item.MediaLibrary.Id));
+            foreach (var library in response.Model)
+                library.HasChildFolders = expandable.Contains(library.Id.ToString());
+            return response;
         }
 
         public Task<MediaLibrary> GetMediaLibraryAsync(string id)

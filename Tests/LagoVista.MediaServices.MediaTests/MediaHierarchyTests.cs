@@ -314,6 +314,124 @@ namespace LagoVista.MediaServices.MediaTests
             storage.Verify(s => s.CreateDocumentAsync(It.IsAny<MediaResource>()), Times.Never);
         }
 
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task MoveFileUsesStorageTokenAndPreservesIdentity(bool crossLibrary)
+        {
+            var (repo, storage, records) = CreateRepo();
+            var root = Folder("photo");
+            root.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Picture);
+            root.ExternalUrl = "https://example.com/photo.png";
+            var destination = Folder("destination");
+            destination.MediaLibrary = crossLibrary ? EntityHeader.Create("lib2", "Other") : Library;
+            records[root.Id] = root;
+            records[destination.Id] = destination;
+            var updated = Folder("photo", destination.ToEntityHeader());
+            updated.ResourceType = root.ResourceType;
+            updated.ExternalUrl = root.ExternalUrl;
+            updated.MediaLibrary = destination.MediaLibrary;
+            await repo.MoveMediaResourceRecordAsync(updated);
+            storage.Verify(s => s.UpsertDocumentAsync(It.Is<MediaResource>(r =>
+                r.Id == root.Id && r.MediaLibrary.Id == destination.MediaLibrary.Id &&
+                r.ParentFolder.Id == destination.Id.ToString() && r.ExternalUrl == root.ExternalUrl), "existing-tag"), Times.Once);
+            if (crossLibrary)
+            {
+                var movedFolder = Folder("destination");
+                movedFolder.MediaLibrary = Library;
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repo.MoveMediaResourceRecordAsync(movedFolder));
+            }
+        }
+
+        [TestMethod]
+        public async Task MoveManagerLoadsCurrentRecordAndRejectsCrossLibraryFolders()
+        {
+            var original = Folder("photo");
+            original.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Picture);
+            original.ExternalUrl = "https://example.com/photo.png";
+            var destination = new MediaLibrary { Id = "22222222222222222222222222222222", Name = "Destination", Key = "destination", OwnerOrganization = Org };
+            var parent = Folder("parent");
+            parent.MediaLibrary = destination.ToEntityHeader();
+            var repo = new Mock<IMediaServicesRepo>();
+            repo.Setup(r => r.GetMediaResourceForMoveAsync(original.Id)).ReturnsAsync(original);
+            repo.Setup(r => r.TryGetMediaResourceRecordAsync(parent.Id)).ReturnsAsync(parent);
+            var libraries = new Mock<IMediaLibraryRepo>();
+            libraries.Setup(r => r.GetMediaLibraryAsync(destination.Id)).ReturnsAsync(destination);
+            var manager = new MediaServicesManager(repo.Object, Mock.Of<ICategoryManager>(), libraries.Object,
+                Mock.Of<ITextToSpeechService>(), Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), Mock.Of<ISecurity>());
+            var result = await manager.MoveMediaResourceAsync(original.Id, Library.Id, destination.Id, parent.Id, Org, original.LastUpdatedBy);
+            Assert.IsTrue(result.Successful, result.ErrorMessage);
+            Assert.AreEqual("existing-tag", original.ETag);
+            Assert.AreEqual("https://example.com/photo.png", original.ExternalUrl);
+            Assert.AreEqual(destination.Id.ToString(), original.MediaLibrary.Id);
+            Assert.AreEqual(parent.Id.ToString(), original.ParentFolder.Id);
+            repo.Verify(r => r.MoveMediaResourceRecordAsync(original), Times.Once);
+            original.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Folder);
+            var rejected = await manager.MoveMediaResourceAsync(original.Id, destination.Id, Library.Id, null, Org, original.LastUpdatedBy);
+            Assert.IsFalse(rejected.Successful);
+            repo.Verify(r => r.MoveMediaResourceRecordAsync(It.IsAny<MediaResource>()), Times.Once);
+        }
+
+        [TestMethod]
+        public async Task FolderHintsUseOneBatchedQueryAndExcludeFilesAndDeletedFolders()
+        {
+            var (repo, storage, records) = CreateRepo();
+            var first = Folder("first");
+            var second = Folder("second");
+            var third = Folder("third");
+            var nested = Folder("nested", first.ToEntityHeader());
+            var image = Folder("image", second.ToEntityHeader());
+            image.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Picture);
+            var deleted = Folder("deleted", third.ToEntityHeader());
+            deleted.IsDeleted = true;
+            var all = new[] { first, second, third, nested, image, deleted };
+            storage.Setup(st => st.QuerySummaryAsync("MediaResource", It.IsAny<Expression<Func<MediaResource, bool>>>(),
+                It.IsAny<Expression<Func<MediaResource, string>>>(), It.IsAny<ListRequest>(), It.IsAny<bool>()))
+                .ReturnsAsync((string entityType, Expression<Func<MediaResource, bool>> query, Expression<Func<MediaResource, string>> sort, ListRequest request, bool descending) =>
+                    ListResponse<MediaResource>.Create(request, all.Where(query.Compile())));
+            storage.Setup(st => st.QueryAsync(It.IsAny<Expression<Func<MediaResource, bool>>>()))
+                .ReturnsAsync((Expression<Func<MediaResource, bool>> query) => all.Where(query.Compile()));
+            var response = await repo.GetImmediateChildrenAsync(Org.Id, Library.Id, null, ListRequest.Create(1, 10));
+            var hints = response.Model.ToDictionary(item => item.Id.ToString(), item => item.HasChildFolders);
+            Assert.AreEqual(true, hints[first.Id.ToString()]);
+            Assert.AreEqual(false, hints[second.Id.ToString()]);
+            Assert.AreEqual(false, hints[third.Id.ToString()]);
+            storage.Verify(st => st.QueryAsync(It.IsAny<Expression<Func<MediaResource, bool>>>()), Times.Once);
+        }
+
+        [TestMethod]
+        public async Task LibraryHintsUseOneBatchedQueryForReturnedLibraries()
+        {
+            var (_, storage, _) = CreateRepo();
+            var first = new MediaLibrary { Id = "11111111111111111111111111111111", Name = "First", Key = "first", OwnerOrganization = Org };
+            var second = new MediaLibrary { Id = "22222222222222222222222222222222", Name = "Second", Key = "second", OwnerOrganization = Org };
+            var folder = Folder("child");
+            folder.MediaLibrary = first.ToEntityHeader();
+            var image = Folder("image");
+            image.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Picture);
+            image.MediaLibrary = second.ToEntityHeader();
+            var libraries = new[] { first, second };
+            var resources = new[] { folder, image };
+            storage.Setup(st => st.QuerySummaryAsync("MediaLibrary", It.IsAny<Expression<Func<MediaLibrary, bool>>>(),
+                It.IsAny<Expression<Func<MediaLibrary, string>>>(), It.IsAny<ListRequest>(), It.IsAny<bool>()))
+                .ReturnsAsync((string entityType, Expression<Func<MediaLibrary, bool>> query, Expression<Func<MediaLibrary, string>> sort, ListRequest request, bool descending) =>
+                    ListResponse<MediaLibrary>.Create(request, libraries.Where(query.Compile())));
+            storage.Setup(st => st.QueryAsync(It.IsAny<Expression<Func<MediaResource, bool>>>()))
+                .ReturnsAsync((Expression<Func<MediaResource, bool>> query) => resources.Where(query.Compile()));
+            var provider = new Mock<IDocumentStorageClientProvider>();
+            provider.Setup(s => s.GetClient()).Returns(storage.Object);
+            var services = new Mock<IDocumentCloudCachedServices>();
+            services.SetupGet(s => s.AdminLogger).Returns(Mock.Of<IAdminLogger>());
+            services.SetupGet(s => s.DocumentStorageClientProvider).Returns(provider.Object);
+            services.SetupGet(s => s.CacheProvider).Returns(Mock.Of<ICacheProvider>());
+            var repo = new MediaLibraryRepo(services.Object);
+            var response = await repo.GetMediaLibrariesForOrgsAsync(Org.Id, ListRequest.Create(1, 10));
+            var hints = response.Model.ToDictionary(item => item.Id.ToString(), item => item.HasChildFolders);
+            Assert.AreEqual(true, hints[first.Id.ToString()]);
+            Assert.AreEqual(false, hints[second.Id.ToString()]);
+            storage.Verify(st => st.QueryAsync(It.IsAny<Expression<Func<MediaResource, bool>>>()), Times.Once);
+        }
+
         [TestMethod]
         public async Task RejectsSelfAndDescendantCycles()
         {

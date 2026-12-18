@@ -38,6 +38,7 @@ namespace LagoVista.MediaServices.Interfaces
         Task<InvokeResult<MediaResourceSummary>> AddMediaResourceRecordAsync(MediaResource resource, EntityHeader org, EntityHeader user);
        
         Task<InvokeResult<MediaResourceSummary>> UpdateMediaResourceRecordAsync(MediaResource resource, EntityHeader org, EntityHeader user);
+        Task<InvokeResult<MediaResourceSummary>> MoveMediaResourceAsync(string id, string sourceLibraryId, string destinationLibraryId, string parentFolderId, EntityHeader org, EntityHeader user);
         Task<MediaResource> GetMediaResourceRecordAsync(string id, EntityHeader org, EntityHeader user);
         Task<MediaItemResponse> GetPublicResourceRecordAsync(string ownerOrgId, string id, string lastModified = null);
         Task<MediaItemResponse> GetDownloadResourceRecordAsync(string ownerOrgId, string id, string lastModified, EntityHeader authenticatedOrg, EntityHeader authenticatedUser);

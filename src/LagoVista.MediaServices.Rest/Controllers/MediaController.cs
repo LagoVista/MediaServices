@@ -156,6 +156,23 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _mediaServicesManager.UpdateMediaResourceRecordAsync(resource, OrgEntityHeader, UserEntityHeader);
         }
 
+        public sealed class MoveMediaResourceRequest
+        {
+            public string SourceLibraryId { get; set; }
+            public string DestinationLibraryId { get; set; }
+            public string ParentFolderId { get; set; }
+        }
+
+        [Authorize]
+        [HttpPost("/api/media/resource/{id}/move")]
+        public Task<InvokeResult<MediaResourceSummary>> MoveMediaResourceAsync(string id, [FromBody] MoveMediaResourceRequest request)
+        {
+            if (request == null)
+                return Task.FromResult(InvokeResult<MediaResourceSummary>.FromError("A destination is required."));
+            return _mediaServicesManager.MoveMediaResourceAsync(id, request.SourceLibraryId, request.DestinationLibraryId,
+                request.ParentFolderId, OrgEntityHeader, UserEntityHeader);
+        }
+
         [HttpPost("/api/media/resource/texttospeech")]
         public Task<InvokeResult<MediaResourceSummary>> AddTextToSpeechAsync([FromBody] TextToSpeechRequest tts)
         {
