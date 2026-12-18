@@ -46,8 +46,10 @@ namespace LagoVista.MediaServices.Managers
         public async Task<InvokeResult> DeleteMediaLibraryAsync(string id, EntityHeader org, EntityHeader user)
         {
             var mediaLibrary = await _repo.GetMediaLibraryAsync(id);
-            await ConfirmNoDepenenciesAsync(mediaLibrary);
             await AuthorizeAsync(mediaLibrary, AuthorizeActions.Delete, user, org);
+            if (await _repo.HasMediaResourcesAsync(id))
+                return InvokeResult.FromError("Media libraries must be empty before they can be deleted. Move or remove all files and folders first.");
+            await ConfirmNoDepenenciesAsync(mediaLibrary);
             await _repo.DeleteStateMachineAsync(id);
             return InvokeResult.Success;
         }

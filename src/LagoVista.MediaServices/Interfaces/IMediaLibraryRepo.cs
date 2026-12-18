@@ -18,6 +18,7 @@ namespace LagoVista.MediaServices.Interfaces
         Task<ListResponse<MediaLibrarySummary>> GetMediaLibrariesForCustomerAsync(string orgId, string customerId, ListRequest listRequest);
         Task<bool> QueryKeyInUseAsync(string key, string orgId);
         Task UpdateMediaLibraryAsync(MediaLibrary mediaLibrary);
+        Task<bool> HasMediaResourcesAsync(string libraryId);
         Task DeleteStateMachineAsync(string id);
     }
 }

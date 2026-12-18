@@ -400,6 +400,51 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public async Task LibraryDeleteCheckIncludesFilesFoldersDraftsAndNestedRecords()
+        {
+            var (_, storage, _) = CreateRepo();
+            var child = Folder("child", Folder("parent").ToEntityHeader());
+            var file = Folder("file");
+            file.ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Picture);
+            var draft = Folder("draft");
+            draft.IsDraft = true;
+            var unrelated = Folder("unrelated");
+            unrelated.MediaLibrary = EntityHeader.Create("another", "Another");
+            var deleted = Folder("deleted");
+            deleted.IsDeleted = true;
+            var records = new List<MediaResource> { unrelated, deleted };
+            storage.Setup(st => st.QueryAsync(It.IsAny<Expression<Func<MediaResource, bool>>>()))
+                .ReturnsAsync((Expression<Func<MediaResource, bool>> query) => records.Where(query.Compile()));
+            var provider = new Mock<IDocumentStorageClientProvider>();
+            provider.Setup(s => s.GetClient()).Returns(storage.Object);
+            var services = new Mock<IDocumentCloudCachedServices>();
+            services.SetupGet(s => s.AdminLogger).Returns(Mock.Of<IAdminLogger>());
+            services.SetupGet(s => s.DocumentStorageClientProvider).Returns(provider.Object);
+            services.SetupGet(s => s.CacheProvider).Returns(Mock.Of<ICacheProvider>());
+            var repo = new MediaLibraryRepo(services.Object);
+            Assert.IsFalse(await repo.HasMediaResourcesAsync(Library.Id));
+            foreach (var item in new[] { child, file, draft })
+            {
+                records.Add(item);
+                Assert.IsTrue(await repo.HasMediaResourcesAsync(Library.Id));
+                records.Remove(item);
+            }
+        }
+
+        [TestMethod]
+        public async Task NonemptyLibraryIsNotDeleted()
+        {
+            var library = new MediaLibrary { Id = "11111111111111111111111111111111", Name = "Library", OwnerOrganization = Org };
+            var repo = new Mock<IMediaLibraryRepo>();
+            repo.Setup(r => r.GetMediaLibraryAsync(library.Id)).ReturnsAsync(library);
+            repo.Setup(r => r.HasMediaResourcesAsync(library.Id)).ReturnsAsync(true);
+            var manager = new MediaLibraryManager(repo.Object, Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), Mock.Of<ISecurity>());
+            var result = await manager.DeleteMediaLibraryAsync(library.Id, Org, Folder("user").LastUpdatedBy);
+            Assert.IsFalse(result.Successful);
+            repo.Verify(r => r.DeleteStateMachineAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        [TestMethod]
         public async Task LibraryHintsUseOneBatchedQueryForReturnedLibraries()
         {
             var (_, storage, _) = CreateRepo();

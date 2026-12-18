@@ -31,6 +31,13 @@ namespace LagoVista.MediaServices.CloudRepos
             return this.CreateDocumentAsync(mediaLibrary);
         }
 
+        public async Task<bool> HasMediaResourcesAsync(string libraryId)
+        {
+            var resources = await _mediaStorage.QueryAsync<MediaResource>(item =>
+                item.IsDeleted != true && item.MediaLibrary != null && item.MediaLibrary.Id == libraryId);
+            return resources.Any();
+        }
+
         public Task DeleteStateMachineAsync(string id)
         {
             return this.DeleteDocumentAsync(id);
