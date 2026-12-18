@@ -15,7 +15,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.VideoAssembly.Con
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.VideoAssembly", "src\LagoVista.VideoAssembly\LagoVista.VideoAssembly.csproj", "{D0C28698-F28A-4988-820E-9571368EC14A}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.MediaServices.MediaTests", "Tests\LagoVista.MediaServices.MediaTests\LagoVista.MediaServices.MediaTests.csproj", "{8A0B1956-7067-4B45-84DF-B701767C8EE2}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.MediaServices.MediaTests", "tests\LagoVista.MediaServices.MediaTests\LagoVista.MediaServices.MediaTests.csproj", "{8A0B1956-7067-4B45-84DF-B701767C8EE2}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{3CF0CF6D-ADCE-41F1-BD85-F3C845EDAEAB}"
 EndProject
