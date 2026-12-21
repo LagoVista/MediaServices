@@ -11,6 +11,21 @@ namespace LagoVista.MediaServices.MediaTests
     public sealed class EntityVideoCompositionDeliverableTests
     {
         [TestMethod]
+        public void StoredPresenterKeepsItsDeliverableIdAcrossSourceReads()
+        {
+            const string json = @"{""Deliverables"":[{""_id"":""abc123"",""VideoProduction"":{""Id"":""presenter""},""Composition"":null},{""Id"":""other""}]}";
+            var document = Newtonsoft.Json.Linq.JObject.Parse(json);
+            var info = document.ToObject<EntityVideoCompositionInfo>();
+            var presenter = info.Deliverables.Single(item => item.Id == "abc123");
+            Assert.AreEqual("presenter", presenter.VideoProduction.Id);
+            Assert.IsNull(presenter.Composition);
+            Assert.AreEqual("other", info.Deliverables[1].Id);
+            var saved = Newtonsoft.Json.Linq.JObject.FromObject(presenter);
+            Assert.AreEqual("abc123", (string)saved["Id"]);
+            Assert.IsNull(saved["_id"]);
+        }
+
+        [TestMethod]
         public void CapabilitySlidesSelectImageAudioContentAfterPresenterVideo()
         {
             var presenter = new VideoCompositionBlock { Role = VideoCompositionBlockRole.Content, Type = VideoCompositionBlockType.Video, SortOrder = 1 };

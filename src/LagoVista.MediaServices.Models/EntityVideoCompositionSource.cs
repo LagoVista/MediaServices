@@ -59,6 +59,10 @@ namespace LagoVista.MediaServices.Models
 
         public string Id { get; set; }
 
+        // Raw entity documents use Mongo's nested _id. Keep the public JSON shape unchanged.
+        [Newtonsoft.Json.JsonProperty("_id")]
+        private string StoredId { set { if (!String.IsNullOrWhiteSpace(value)) Id = value; } }
+
         public string Key { get; set; }
 
         public string Name { get; set; }
