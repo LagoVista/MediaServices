@@ -54,6 +54,23 @@ namespace LagoVista.MediaServices.MediaTests
 
 
         [TestMethod]
+        public void RecoverHeadingFromMatchingSavedBulletsAndCompactRows()
+        {
+            var slide = new VideoCompositionBlock { Key = "capability-slide-2", SortOrder = 2, Type = VideoCompositionBlockType.ImageAudio };
+            var points = new List<string> { "A", "B", "C", "D", "E" };
+            foreach (var point in points) slide.CompositionLabels.Add(new VideoCompositionTextLabel { X = 115, Text = "• " + point });
+            var video = new VideoComposition { SourceEntityType = "BusinessCapability", Blocks = new List<VideoCompositionBlock> { slide } };
+            var source = new VideoCompositionContent();
+            source.Slides.Add(new VideoCompositionSlideContent { Title = "Saved heading", BulletPoints = points });
+            Assert.IsTrue(EntityVideoCompositionManager.RefreshGeneratedSlides(video, source));
+            Assert.AreEqual("Saved heading", slide.CompositionLabels[0].Text);
+            Assert.AreEqual(6, slide.CompositionLabels.Count);
+            Assert.IsTrue(slide.CompositionLabels[2].Y - slide.CompositionLabels[1].Y < 185);
+            Assert.IsTrue(slide.CompositionLabels.Last().Y + 2 * slide.CompositionLabels.Last().FontSize < 1080);
+            Assert.IsFalse(EntityVideoCompositionManager.RefreshGeneratedSlides(video, source));
+        }
+
+        [TestMethod]
         public void RefreshOnlyGeneratedCapabilitySlidesOnce()
         {
             var slide = new VideoCompositionBlock { Key = "capability-slide-2", SortOrder = 2, Type = VideoCompositionBlockType.ImageAudio };
@@ -63,7 +80,8 @@ namespace LagoVista.MediaServices.MediaTests
             Assert.IsFalse(EntityVideoCompositionManager.RefreshGeneratedSlides(video));
             video.SourceEntityType = "BusinessCapability";
             Assert.IsTrue(EntityVideoCompositionManager.RefreshGeneratedSlides(video));
-            Assert.AreEqual(3, slide.CompositionLabels.Count);
+            Assert.AreEqual(4, slide.CompositionLabels.Count);
+            Assert.AreEqual("Old title", slide.CompositionLabels.First().Text);
             Assert.AreEqual("• Three", slide.CompositionLabels.Last().Text);
             Assert.IsFalse(EntityVideoCompositionManager.RefreshGeneratedSlides(video));
         }
@@ -112,8 +130,8 @@ namespace LagoVista.MediaServices.MediaTests
                 Assert.AreEqual(VideoCompositionBlockType.ImageAudio, block.Type);
                 Assert.AreEqual("slide-image", block.MediaResource.Id);
                 Assert.AreEqual(audio[index].Id, block.AudioMediaResource.Id);
-                CollectionAssert.AreEqual(new[] { "• First", "• Second", "• Third" }, block.CompositionLabels.Select(x => x.Text).ToArray());
-                Assert.IsTrue(block.CompositionLabels.All(x => x.Bold == true && x.FontSize == 76 && x.MaxWidth == 1689));
+                CollectionAssert.AreEqual(new[] { titles[index], "• First", "• Second", "• Third" }, block.CompositionLabels.Select(x => x.Text).ToArray());
+                Assert.IsTrue(block.CompositionLabels.Skip(1).All(x => x.Bold == true && x.FontSize == 74 && x.MaxWidth == 1689));
                 Assert.IsTrue(block.CompositionLabels.All(label => label.Binding == VideoCompositionLabelBinding.None));
                 Assert.AreEqual(0, block.OverlayImages.Count);
                 Assert.IsNull(block.DurationSeconds);

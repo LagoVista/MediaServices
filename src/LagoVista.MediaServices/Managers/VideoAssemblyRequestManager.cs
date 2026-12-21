@@ -1,5 +1,6 @@
 using LagoVista.Core;
 using LagoVista.Core.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
 using LagoVista.Core.Models;
 using LagoVista.Core.PlatformSupport;
 using LagoVista.Core.Validation;
@@ -26,6 +27,7 @@ namespace LagoVista.MediaServices.Managers
     public class VideoAssemblyRequestManager : IVideoAssemblyRequestManager
     {
         private readonly IVideoCompositionRepo _videoCompositionRepo;
+        private readonly IServiceScopeFactory _capabilityScopes;
         private readonly IVideoCompositionBlockTemplateManager _blockTemplateManager;
         private readonly IVideoCompositionTemplateManager _compositionTemplateManager;
         private readonly IMediaServicesManager _mediaServicesManager;
@@ -49,10 +51,11 @@ namespace LagoVista.MediaServices.Managers
             IVideoProcessorStorageUrlService videoProcessorStorageUrlService, IVideoProcessorRequestStore videoProcessorRequestStore, IVideoProcessorCallbackRegistrationStore videoProcessorCallbackRegistrationStore, 
             IVideoProcessorLauncher videoProcessorLauncher, IVimeoVideoService vimeoVideoService, IOrganizationLoaderRepo organizationLoaderRepo, ISecureStorage secureStorage, 
             IMediaLibraryRepo mediaLibraryRepo, ICacheProvider cacheProvider, IVideoCompositionBlockTemplateManager blockTemplateManager,
-            IVideoCompositionTemplateManager compositionTemplateManager, ICoreAppServices coreAppServices, IVideoAssemblyOperationJournal operationJournal = null)
+            IVideoCompositionTemplateManager compositionTemplateManager, ICoreAppServices coreAppServices, IVideoAssemblyOperationJournal operationJournal = null, IServiceScopeFactory capabilityScopes = null)
         {
             _videoCompositionRepo = videoCompositionRepo ?? throw new ArgumentNullException(nameof(videoCompositionRepo));
             _operationJournal = operationJournal;
+            _capabilityScopes = capabilityScopes;
             _blockTemplateManager = blockTemplateManager ?? throw new ArgumentNullException(nameof(blockTemplateManager));
             _compositionTemplateManager = compositionTemplateManager ?? throw new ArgumentNullException(nameof(compositionTemplateManager));
             _mediaServicesManager = mediaServicesManager ?? throw new ArgumentNullException(nameof(mediaServicesManager));
@@ -112,7 +115,17 @@ namespace LagoVista.MediaServices.Managers
 
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY COMPOSITION VALIDATED] CompositionId={composition.Id}, BlockCount={composition.Blocks.Count}, CurrentStatus={composition.Status?.Value}");
             var effectiveComposition = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
-            var refreshedSlides = EntityVideoCompositionManager.RefreshGeneratedSlides(effectiveComposition);
+            VideoCompositionContent savedSlides = null;
+            if (effectiveComposition.SourceEntityType == "BusinessCapability" && _capabilityScopes != null &&
+                !String.IsNullOrWhiteSpace(effectiveComposition.SourceEntity?.Id) &&
+                effectiveComposition.Blocks.Any(EntityVideoCompositionManager.IsGeneratedBulletSlide))
+            {
+                using var scope = _capabilityScopes.CreateScope();
+                var manager = scope.ServiceProvider.GetRequiredService<IEntityVideoCompositionManager>();
+                var source = await manager.GetSourceAsync("BusinessCapability", effectiveComposition.SourceEntity.Id, org, user, cancellationToken);
+                savedSlides = source?.GetContent();
+            }
+            var refreshedSlides = EntityVideoCompositionManager.RefreshGeneratedSlides(effectiveComposition, savedSlides);
             var masterResult = await RefreshTrexelTemplateAsync(effectiveComposition, org, user);
             if (!masterResult.Successful)
                 return masterResult.ToInvokeResult<VideoAssemblyPreparationResult>();
@@ -148,6 +161,25 @@ namespace LagoVista.MediaServices.Managers
                 TrexelPresenterLayout.Apply(presenterBlock, presenterMedia.Width.Value, presenterMedia.Height.Value);
                 _adminLogger.Trace(
                     $"{this.Tag()} [TREXEL PRESENTER FIT] CompositionId={composition.Id}, Source={presenterMedia.Width}x{presenterMedia.Height}, Scale={presenterBlock.PresenterScale}, PositionX={presenterBlock.PresenterPositionX}, PositionY={presenterBlock.PresenterPositionY}");
+            }
+
+            if (effectiveComposition.SourceEntityType == "BusinessCapability" &&
+                effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Landscape16x9)
+            {
+                var presenter = effectiveComposition.Blocks.FirstOrDefault(b => b.Role == VideoCompositionBlockRole.Content && b.Type == VideoCompositionBlockType.Video);
+                var backdrop = effectiveComposition.Blocks.FirstOrDefault(b => b.Type == VideoCompositionBlockType.ImageAudio &&
+                    b.Key == $"capability-slide-{b.SortOrder}")?.MediaResource;
+                if (presenter?.MediaResource?.Id != null && backdrop?.Id != null && presenter.PresenterScale == 1 &&
+                    presenter.PresenterPositionX == 0.5 && presenter.PresenterPositionY == 0.5)
+                {
+                    var media = await _mediaServicesManager.GetMediaResourceRecordAsync(presenter.MediaResource.Id, org, user);
+                    if (media?.Width > 0 && media.Height > 0)
+                    {
+                        presenter.BackgroundMediaResource ??= effectiveComposition.BackgroundMediaResource ?? backdrop;
+                        TrexelPresenterLayout.Apply(presenter, media.Width.Value, media.Height.Value);
+                        refreshedSlides = true;
+                    }
+                }
             }
 
             var disclosureError = TrexelVideoDisclosurePolicy.Validate(effectiveComposition);
