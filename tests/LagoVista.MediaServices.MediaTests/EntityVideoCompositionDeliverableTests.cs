@@ -1,4 +1,6 @@
 using LagoVista.Core.Models;
+using LagoVista.MediaServices.Managers;
+using System.Collections.Generic;
 using LagoVista.MediaServices.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Linq;
@@ -8,6 +10,33 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public sealed class EntityVideoCompositionDeliverableTests
     {
+        [TestMethod]
+        public void CapabilitySlidesSelectImageAudioContentAfterPresenterVideo()
+        {
+            var presenter = new VideoCompositionBlock { Role = VideoCompositionBlockRole.Content, Type = VideoCompositionBlockType.Video, SortOrder = 1 };
+            var slides = new VideoCompositionBlock { Role = VideoCompositionBlockRole.Content, Type = VideoCompositionBlockType.ImageAudio, SortOrder = 2 };
+            var blocks = new List<VideoCompositionBlock>
+            {
+                new VideoCompositionBlock { Role = VideoCompositionBlockRole.Intro, Type = VideoCompositionBlockType.Video, SortOrder = 0 },
+                presenter,
+                slides,
+                new VideoCompositionBlock { Role = VideoCompositionBlockRole.CallToAction, Type = VideoCompositionBlockType.Video, SortOrder = 3 }
+            };
+
+            Assert.AreSame(slides, EntityVideoCompositionManager.SelectCapabilityContentBlock(blocks));
+            Assert.AreEqual(VideoCompositionBlockType.Video, presenter.Type);
+            Assert.AreEqual(4, blocks.Count);
+            blocks.Remove(slides);
+            Assert.IsNull(EntityVideoCompositionManager.SelectCapabilityContentBlock(blocks));
+        }
+
+        [TestMethod]
+        public void CapabilitySlidesRetainLegacyUnassignedImageAudioFallback()
+        {
+            var slides = new VideoCompositionBlock { Role = VideoCompositionBlockRole.None, Type = VideoCompositionBlockType.ImageAudio };
+            Assert.AreSame(slides, EntityVideoCompositionManager.SelectCapabilityContentBlock(new List<VideoCompositionBlock> { slides }));
+        }
+
         [TestMethod]
         public void LegacySingleCompositionRemainsAValidDefaultDeliverable()
         {

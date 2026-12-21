@@ -120,8 +120,10 @@ namespace LagoVista.MediaServices.Managers
             var content = source.GetContent() ?? new VideoCompositionContent();
             var sourceContentSha256 = CalculateSourceContentSha256(content, template, videoAvatar);
             var blocks = CloneBlocks(template.Blocks);
-            var contentBlock = blocks.FirstOrDefault(block => block.Role == VideoCompositionBlockRole.Content)
-                ?? blocks.OrderBy(block => block.SortOrder).FirstOrDefault(block => block.Type == VideoCompositionBlockType.Video || block.Type == VideoCompositionBlockType.ImageAudio);
+            var contentBlock = content.Slides?.Count > 0
+                ? SelectCapabilityContentBlock(blocks)
+                : blocks.FirstOrDefault(block => block.Role == VideoCompositionBlockRole.Content)
+                    ?? blocks.OrderBy(block => block.SortOrder).FirstOrDefault(block => block.Type == VideoCompositionBlockType.Video || block.Type == VideoCompositionBlockType.ImageAudio);
 
             if (contentBlock == null)
                 return InvokeResult<VideoComposition>.FromError($"Video composition template '{template.Name}' does not contain a content block.");
@@ -311,8 +313,7 @@ namespace LagoVista.MediaServices.Managers
             if (content.Slides.Any(slide => slide?.BulletPoints == null || !slide.BulletPoints.Any(point => !String.IsNullOrWhiteSpace(point))))
                 return InvokeResult<VideoComposition>.FromError("Every Business Capability video slide must have at least one bullet point before a video can be created.");
 
-            var templateContentBlock = template.Blocks?.FirstOrDefault(block => block.Role == VideoCompositionBlockRole.Content)
-                ?? template.Blocks?.OrderBy(block => block.SortOrder).FirstOrDefault(block => block.Type == VideoCompositionBlockType.Video || block.Type == VideoCompositionBlockType.ImageAudio);
+            var templateContentBlock = SelectCapabilityContentBlock(template.Blocks);
             if (templateContentBlock == null || templateContentBlock.Type != VideoCompositionBlockType.ImageAudio)
                 return InvokeResult<VideoComposition>.FromError($"Capability video template '{template.Name}' must provide an Image + Audio content block.");
             if (templateContentBlock.MediaResource == null || String.IsNullOrWhiteSpace(templateContentBlock.MediaResource.Id))
@@ -545,6 +546,22 @@ namespace LagoVista.MediaServices.Managers
                     label.Binding = VideoCompositionLabelBinding.None;
                 }
             }
+        }
+
+        public static VideoCompositionBlock SelectCapabilityContentBlock(List<VideoCompositionBlock> blocks)
+        {
+            if (blocks == null)
+                return null;
+
+            var slideBlock = blocks.OrderBy(block => block.SortOrder).FirstOrDefault(block =>
+                block.Role == VideoCompositionBlockRole.Content && block.Type == VideoCompositionBlockType.ImageAudio);
+            if (slideBlock != null || blocks.Any(block => block.Role == VideoCompositionBlockRole.Content))
+                return slideBlock;
+
+            // Preserve the existing positional fallback for legacy templates without content roles.
+            var legacy = blocks.OrderBy(block => block.SortOrder).FirstOrDefault(block =>
+                block.Type == VideoCompositionBlockType.Video || block.Type == VideoCompositionBlockType.ImageAudio);
+            return legacy?.Type == VideoCompositionBlockType.ImageAudio ? legacy : null;
         }
 
         private static List<VideoCompositionBlock> CloneBlocks(List<VideoCompositionBlock> blocks)
