@@ -112,6 +112,7 @@ namespace LagoVista.MediaServices.Managers
 
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY COMPOSITION VALIDATED] CompositionId={composition.Id}, BlockCount={composition.Blocks.Count}, CurrentStatus={composition.Status?.Value}");
             var effectiveComposition = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
+            var refreshedSlides = EntityVideoCompositionManager.RefreshGeneratedSlides(effectiveComposition);
             var masterResult = await RefreshTrexelTemplateAsync(effectiveComposition, org, user);
             if (!masterResult.Successful)
                 return masterResult.ToInvokeResult<VideoAssemblyPreparationResult>();
@@ -245,6 +246,7 @@ namespace LagoVista.MediaServices.Managers
                 composition.VideoDisclosurePolicyVersion = effectiveComposition.VideoDisclosurePolicyVersion;
             }
 
+            if (refreshedSlides) composition.Blocks = effectiveComposition.Blocks;
             composition.CurrentInputSha256 = effectiveComposition.CalculateCurrentInputSha256();
             composition.ExecutionInputSha256 = composition.CurrentInputSha256;
             composition.SetStatus(VideoCompositionStatus.Preparing);

@@ -600,9 +600,8 @@ namespace LagoVista.MediaServices.Managers
                     {
                         var slide = content.Slides[index];
                         var block = CloneBlocks(new List<VideoCompositionBlock> { details }).Single();
-                        EnsureCapabilitySlideLabels(block, aspectRatio);
-                        var bullets = String.Join("\n", slide.BulletPoints.Where(point => !String.IsNullOrWhiteSpace(point)).Select(point => "• " + point));
-                        ConfigureCapabilitySlideBlock(block, VideoCompositionBlockRole.Content, expanded.Count, audioResources[index], slide.Title, bullets);
+                        ConfigureCapabilitySlideBlock(block, VideoCompositionBlockRole.Content, expanded.Count, audioResources[index], slide.Title, null);
+                        LayoutCapabilityBullets(block, aspectRatio, slide.BulletPoints);
                         expanded.Add(block);
                     }
                     continue;
@@ -636,16 +635,45 @@ namespace LagoVista.MediaServices.Managers
             return expanded;
         }
 
-        private static void EnsureCapabilitySlideLabels(VideoCompositionBlock block, VideoProductionAspectRatio aspectRatio)
+        public static void LayoutCapabilityBullets(VideoCompositionBlock block, VideoProductionAspectRatio ratio, IEnumerable<string> points)
         {
-            block.CompositionLabels ??= new List<VideoCompositionTextLabel>();
-            var portrait = aspectRatio == VideoProductionAspectRatio.Portrait9x16;
+            var bullets = points.Where(p => !String.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToList();
+            var portrait = ratio == VideoProductionAspectRatio.Portrait9x16;
             var width = portrait ? 1080 : 1920;
             var height = portrait ? 1920 : 1080;
-            if (!block.CompositionLabels.Any(label => label.Binding == VideoCompositionLabelBinding.Title))
-                block.CompositionLabels.Add(new VideoCompositionTextLabel { Binding = VideoCompositionLabelBinding.Title, X = width * 8 / 100, Y = height * 35 / 100, FontSize = portrait ? 48 : 64, Bold = true, MaxWidth = width * 84 / 100, Effect = VideoCompositionTextEffect.DropShadow });
-            if (!block.CompositionLabels.Any(label => label.Binding == VideoCompositionLabelBinding.Subtitle))
-                block.CompositionLabels.Add(new VideoCompositionTextLabel { Binding = VideoCompositionLabelBinding.Subtitle, X = width * 8 / 100, Y = height * 48 / 100, FontSize = portrait ? 38 : 48, MaxWidth = width * 84 / 100, Effect = VideoCompositionTextEffect.DropShadow });
+            var row = height * 76 / 100 / Math.Max(1, bullets.Count);
+            var size = Math.Min(portrait ? 60 : 76, Math.Max(24, row / 3));
+            block.OverlayImages?.Clear();
+            block.CompositionLabels = new List<VideoCompositionTextLabel>();
+            for (var i = 0; i < bullets.Count; i++)
+            {
+                block.CompositionLabels.Add(new VideoCompositionTextLabel
+                {
+                    Text = "• " + bullets[i], Binding = VideoCompositionLabelBinding.None,
+                    X = width * 6 / 100, Y = height * 12 / 100 + row * i + Math.Max(0, (row - size * 2) / 2),
+                    FontSize = size, Bold = true, MaxWidth = width * 88 / 100,
+                    Color = "#FFFFFF", Effect = VideoCompositionTextEffect.DropShadow, EffectColor = "#000000"
+                });
+            }
+        }
+
+        public static bool RefreshGeneratedSlides(VideoComposition composition)
+        {
+            if (composition.SourceEntityType != "BusinessCapability" || composition.Blocks == null) return false;
+            var changed = false;
+            foreach (var block in composition.Blocks)
+            {
+                var labels = block.CompositionLabels;
+                if (block.Type != VideoCompositionBlockType.ImageAudio || block.Key != $"capability-slide-{block.SortOrder}" ||
+                    labels?.Count != 2 || labels[0]?.FontSize != 64 || labels[0].Y != 378 ||
+                    labels[1]?.FontSize != 48 || labels[1].X != 153 || labels[1].Y != 518 ||
+                    labels[1].Text?.StartsWith("• ", StringComparison.Ordinal) != true ||
+                    block.OverlayImages?.Any(image => image.MediaResource?.Id != block.MediaResource?.Id) == true) continue;
+                LayoutCapabilityBullets(block, VideoProductionAspectRatio.Landscape16x9,
+                    labels[1].Text.Substring(2).Split(new[] { "\n• " }, StringSplitOptions.None));
+                changed = true;
+            }
+            return changed;
         }
 
         private static string ValidateCapabilityContent(VideoCompositionContent content)

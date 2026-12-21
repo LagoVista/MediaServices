@@ -54,6 +54,21 @@ namespace LagoVista.MediaServices.MediaTests
 
 
         [TestMethod]
+        public void RefreshOnlyGeneratedCapabilitySlidesOnce()
+        {
+            var slide = new VideoCompositionBlock { Key = "capability-slide-2", SortOrder = 2, Type = VideoCompositionBlockType.ImageAudio };
+            slide.CompositionLabels.Add(new VideoCompositionTextLabel { Y = 378, FontSize = 64, Text = "Old title" });
+            slide.CompositionLabels.Add(new VideoCompositionTextLabel { X = 153, Y = 518, FontSize = 48, Text = "• One\n• Two\n• Three" });
+            var video = new VideoComposition { SourceEntityType = "VirtualTeamMember", Blocks = new List<VideoCompositionBlock> { slide } };
+            Assert.IsFalse(EntityVideoCompositionManager.RefreshGeneratedSlides(video));
+            video.SourceEntityType = "BusinessCapability";
+            Assert.IsTrue(EntityVideoCompositionManager.RefreshGeneratedSlides(video));
+            Assert.AreEqual(3, slide.CompositionLabels.Count);
+            Assert.AreEqual("• Three", slide.CompositionLabels.Last().Text);
+            Assert.IsFalse(EntityVideoCompositionManager.RefreshGeneratedSlides(video));
+        }
+
+        [TestMethod]
         public void ActualFourSceneReferenceShapeExpandsFiveSavedSlidesAndKeepsPresenter()
         {
             // The actual DEV template stores identity, type and role on the references,
@@ -97,10 +112,10 @@ namespace LagoVista.MediaServices.MediaTests
                 Assert.AreEqual(VideoCompositionBlockType.ImageAudio, block.Type);
                 Assert.AreEqual("slide-image", block.MediaResource.Id);
                 Assert.AreEqual(audio[index].Id, block.AudioMediaResource.Id);
-                Assert.AreEqual(titles[index], block.CompositionLabels[0].Text);
-                Assert.AreEqual("• First\n• Second\n• Third", block.CompositionLabels[1].Text);
+                CollectionAssert.AreEqual(new[] { "• First", "• Second", "• Third" }, block.CompositionLabels.Select(x => x.Text).ToArray());
+                Assert.IsTrue(block.CompositionLabels.All(x => x.Bold == true && x.FontSize == 76 && x.MaxWidth == 1689));
                 Assert.IsTrue(block.CompositionLabels.All(label => label.Binding == VideoCompositionLabelBinding.None));
-                Assert.AreEqual("overlay", block.OverlayImages.Single().MediaResource.Id);
+                Assert.AreEqual(0, block.OverlayImages.Count);
                 Assert.IsNull(block.DurationSeconds);
             }
             Assert.AreEqual(8, blocks.Select(block => block.Id).Distinct().Count());
