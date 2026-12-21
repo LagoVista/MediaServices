@@ -56,6 +56,9 @@ namespace LagoVista.MediaServices.Rest.Controllers
         [HttpPost("/api/media/entityvideocomposition/production")]
         public Task<InvokeResult<EntityVideoProductionWorkspace>> PrepareProductionAsync([FromBody] PrepareEntityVideoProductionRequest request, CancellationToken cancellationToken = default)
         {
+            if (String.Equals(request?.EntityType, "BusinessCapability", StringComparison.OrdinalIgnoreCase))
+                return _manager.PrepareCapabilityProductionAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
+
             return _productionOrchestrator.PrepareAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
         }
 

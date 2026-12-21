@@ -37,6 +37,63 @@ namespace LagoVista.MediaServices.MediaTests
             Assert.AreSame(slides, EntityVideoCompositionManager.SelectCapabilityContentBlock(new List<VideoCompositionBlock> { slides }));
         }
 
+
+        [TestMethod]
+        public void ActualFourSceneReferenceShapeExpandsFiveSavedSlidesAndKeepsPresenter()
+        {
+            // The actual DEV template stores identity, type and role on the references,
+            // but the artwork and labels on the independently saved scene designs.
+            var references = new List<VideoCompositionBlock>
+            {
+                new VideoCompositionBlock { Key = "trexel-intro-landscape", SortOrder = 0, Type = VideoCompositionBlockType.Video, Role = VideoCompositionBlockRole.Intro, SourceBlockTemplate = EntityHeader.Create("intro", "Introduction") },
+                new VideoCompositionBlock { Key = "trexel-video-landscape", SortOrder = 1, Type = VideoCompositionBlockType.Video, Role = VideoCompositionBlockRole.Content, SourceBlockTemplate = EntityHeader.Create("presenter", "Trexel video") },
+                new VideoCompositionBlock { Key = "business-capability-details", SortOrder = 2, Type = VideoCompositionBlockType.ImageAudio, Role = VideoCompositionBlockRole.Content, SourceBlockTemplate = EntityHeader.Create("details", "Details") },
+                new VideoCompositionBlock { Key = "trexel-cta-landscape", SortOrder = 3, Type = VideoCompositionBlockType.Video, Role = VideoCompositionBlockRole.CallToAction, SourceBlockTemplate = EntityHeader.Create("cta", "Closing") }
+            };
+            var designs = new List<VideoCompositionBlock>
+            {
+                new VideoCompositionBlock { Type = VideoCompositionBlockType.Video, MediaResource = EntityHeader.Create("intro-video", "Intro"), DurationSeconds = 15 },
+                new VideoCompositionBlock { Type = VideoCompositionBlockType.Video, MediaResource = EntityHeader.Create("sample-presenter", "Unrelated sample"), DurationSeconds = 37 },
+                new VideoCompositionBlock { Type = VideoCompositionBlockType.ImageAudio, MediaResource = EntityHeader.Create("slide-image", "Artwork") },
+                new VideoCompositionBlock { Type = VideoCompositionBlockType.Video, MediaResource = EntityHeader.Create("cta-video", "CTA") }
+            };
+            designs[0].CompositionLabels.Add(new VideoCompositionTextLabel { Binding = VideoCompositionLabelBinding.Title, Text = "Name" });
+            designs[2].OverlayImages.Add(new VideoCompositionBlockImage { MediaResource = EntityHeader.Create("overlay", "Artwork") });
+            var scenes = references.Select((reference, index) => EntityVideoCompositionManager.MaterializeCapabilityScene(reference, designs[index])).ToList();
+            var source = new VideoCompositionContent { Script = "Saved introduction." };
+            var titles = new[] { "What Engineering Change Delivery Does", "The Delivery Basis", "From Request to Outcome", "Evidence and Disposition", "Clear Capability Boundaries" };
+            foreach (var title in titles)
+                source.Slides.Add(new VideoCompositionSlideContent { Title = title, BulletPoints = new List<string> { "First", "Second", "Third" }, NarrationScript = "Saved narration." });
+            var audio = Enumerable.Range(0, 5).Select(i => EntityHeader.Create("audio-" + i, "Narration")).ToList();
+            var blocks = EntityVideoCompositionManager.ExpandCapabilityScenes(scenes, source, EntityHeader.Create("actual-presenter", "Presenter"), 8,
+                audio, VideoProductionAspectRatio.Landscape16x9, new VideoCompositionContent { Title = "Alex Morgan" });
+
+            Assert.AreEqual(8, blocks.Count);
+            CollectionAssert.AreEqual(Enumerable.Range(0, 8).ToList(), blocks.Select(block => block.SortOrder).ToList());
+            Assert.AreEqual("intro-video", blocks[0].MediaResource.Id);
+            Assert.AreEqual("Alex Morgan", blocks[0].CompositionLabels.Single().Text);
+            Assert.AreEqual("actual-presenter", blocks[1].MediaResource.Id);
+            Assert.AreEqual(8.0, blocks[1].DurationSeconds.Value);
+            Assert.AreEqual("cta-video", blocks[7].MediaResource.Id);
+            for (var index = 0; index < 5; index++)
+            {
+                var block = blocks[index + 2];
+                Assert.IsNull(block.SourceBlockTemplate);
+                Assert.AreEqual(VideoCompositionBlockType.ImageAudio, block.Type);
+                Assert.AreEqual("slide-image", block.MediaResource.Id);
+                Assert.AreEqual(audio[index].Id, block.AudioMediaResource.Id);
+                Assert.AreEqual(titles[index], block.CompositionLabels[0].Text);
+                Assert.AreEqual("• First\n• Second\n• Third", block.CompositionLabels[1].Text);
+                Assert.IsTrue(block.CompositionLabels.All(label => label.Binding == VideoCompositionLabelBinding.None));
+                Assert.AreEqual("overlay", block.OverlayImages.Single().MediaResource.Id);
+                Assert.IsNull(block.DurationSeconds);
+            }
+            Assert.AreEqual(8, blocks.Select(block => block.Id).Distinct().Count());
+            Assert.IsNull(references[2].MediaResource);
+            Assert.AreEqual(0, designs[2].CompositionLabels.Count);
+            Assert.AreEqual("sample-presenter", designs[1].MediaResource.Id);
+        }
+
         [TestMethod]
         public void LegacySingleCompositionRemainsAValidDefaultDeliverable()
         {

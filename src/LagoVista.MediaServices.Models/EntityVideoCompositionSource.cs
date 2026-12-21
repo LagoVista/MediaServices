@@ -177,6 +177,8 @@ namespace LagoVista.MediaServices.Models
 
         public string SourceEntityProperty { get; set; }
 
+        public string TrexelId { get; set; }
+
         public EntityHeader IntroAudioMediaResource { get; set; }
 
         public List<EntityHeader> SlideNarrationAudioMediaResources { get; set; } = new List<EntityHeader>();
@@ -197,6 +199,12 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class PrepareEntityVideoProductionRequest
     {
+        public string DeliverableId { get; set; }
+        public string DeliverableName { get; set; }
+        public string CompositionTemplateId { get; set; }
+        public string TrexelId { get; set; }
+        public string Locale { get; set; }
+
         // Omit for the existing default (landscape) production.
         public string DeliverableKey { get; set; }
 
