@@ -1,5 +1,8 @@
 using LagoVista.Core;
 using LagoVista.Core.Interfaces;
+using LagoVista.Core.PlatformSupport;
+using Microsoft.Extensions.DependencyInjection;
+using System.Collections.Concurrent;
 using LagoVista.Core.Managers;
 using LagoVista.Core.Models;
 using LagoVista.Core.Models.UIMetaData;
@@ -28,8 +31,10 @@ namespace LagoVista.MediaServices.Managers
         private readonly IVideoCompositionBlockTemplateManager _blockTemplateManager;
         private readonly IMediaServicesManager _mediaServicesManager;
 
-        public EntityVideoCompositionManager(IEntityVideoCompositionRepo repo, IEntityTypeResolver entityTypeResolver, IVideoCompositionTemplateManager templateManager, IVideoCompositionManager compositionManager, IVideoAvatarManager videoAvatarManager, IVideoProductionManager videoProductionManager, IVideoCompositionBlockTemplateManager blockTemplateManager, IMediaServicesManager mediaServicesManager, ICoreAppServices coreAppServices) : base(coreAppServices)
+        public EntityVideoCompositionManager(IEntityVideoCompositionRepo repo, IEntityTypeResolver entityTypeResolver, IVideoCompositionTemplateManager templateManager, IVideoCompositionManager compositionManager, IVideoAvatarManager videoAvatarManager, IVideoProductionManager videoProductionManager, IVideoCompositionBlockTemplateManager blockTemplateManager, IMediaServicesManager mediaServicesManager, ICoreAppServices coreAppServices, IServiceScopeFactory scopes = null, IVideoProductionRepo productions = null) : base(coreAppServices)
         {
+            _scopes = scopes;
+            _productions = productions;
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _entityTypeResolver = entityTypeResolver ?? throw new ArgumentNullException(nameof(entityTypeResolver));
             _templateManager = templateManager ?? throw new ArgumentNullException(nameof(templateManager));
@@ -205,6 +210,7 @@ namespace LagoVista.MediaServices.Managers
                 deliverable.Locale = composition.DefaultLocale;
                 deliverable.SourceEntityProperty = request.SourceEntityProperty;
                 deliverable.Composition = composition.ToEntityHeader();
+                if (capabilityBlocks != null) deliverable.NarrationState = "Completed";
                 deliverable.CompositionTemplate = template.ToEntityHeader();
                 deliverable.VideoAvatar = videoAvatar;
                 deliverable.TemplateVersion = template.Version;
@@ -332,7 +338,84 @@ namespace LagoVista.MediaServices.Managers
             });
         }
 
+        private readonly IServiceScopeFactory _scopes;
+        private readonly IVideoProductionRepo _productions;
+        private static readonly ConcurrentDictionary<string, string> ActiveNarrations = new ConcurrentDictionary<string, string>();
+
         public async Task<InvokeResult<VideoComposition>> CreateCapabilityCompositionAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
+        {
+            if (request == null || !request.RunInBackground)
+                return await GenerateCapabilityAsync(request, org, user, cancellationToken, null);
+
+            var key = $"{org.Id}/{request.EntityId}/{request.DeliverableId}";
+            var run = Guid.NewGuid().ToString("N");
+            var queue = BackgroundServiceTaskQueueProvider.Instance;
+            var scopes = _scopes;
+            if (queue == null || scopes == null)
+                return InvokeResult<VideoComposition>.FromError("Narration queue unavailable. Refresh and resume.");
+            if (!ActiveNarrations.TryAdd(key, run))
+                return InvokeResult<VideoComposition>.FromError("Narration already running. Refresh status.");
+            var accepted = false;
+            try
+            {
+                var source = await GetSourceAsync(request.EntityType, request.EntityId, org, user, cancellationToken);
+                var item = source?.Source.VideoCompositionInfo?.Deliverables?.FirstOrDefault(x => x.Id == request.DeliverableId);
+                if (item?.VideoProduction == null || item.Composition != null)
+                    return InvokeResult<VideoComposition>.FromError("Refresh and select a prepared presenter.");
+                await AuthorizeAsync(source.Entity, AuthorizeResult.AuthorizeActions.Update, user, org);
+                if (item.NarrationState == "Running" && DateTimeOffset.TryParse(item.NarrationUpdatedUtc, out var updated) && updated > DateTimeOffset.UtcNow.AddMinutes(-10))
+                    return InvokeResult<VideoComposition>.FromError("Narration already running. Refresh status.");
+                item.NarrationRunId = run;
+                item.NarrationState = "Running";
+                item.NarrationUpdatedUtc = DateTimeOffset.UtcNow.ToString("O");
+                item.NarrationError = null;
+                var patch = await PatchVideoCompositionInfoInternalAsync(request.EntityType, source.Entity, source.Source.VideoCompositionInfo, org, user, cancellationToken);
+                if (!patch.Successful) return patch.ToInvokeResult<VideoComposition>();
+                accepted = queue.TryQueueBackgroundWorkItem(async token =>
+                {
+                    try
+                    {
+                        using var scope = scopes.CreateScope();
+                        var manager = (EntityVideoCompositionManager)scope.ServiceProvider.GetRequiredService<IEntityVideoCompositionManager>();
+                        try
+                        {
+                            var result = await manager.GenerateCapabilityAsync(request, org, user, token, run);
+                            if (!result.Successful)
+                                await manager.RecordNarrationAsync(request, org, user, run, null, result.Errors.FirstOrDefault()?.Message ?? "Narration failed.");
+                        }
+                        catch (Exception)
+                        {
+                            await manager.RecordNarrationAsync(request, org, user, run, null, "Narration interrupted. Resume to reuse completed slides.");
+                            throw;
+                        }
+                    }
+                    finally { ActiveNarrations.TryRemove(key, out _); }
+                });
+                if (!accepted)
+                {
+                    await RecordNarrationAsync(request, org, user, run, null, "Queue unavailable. Resume when the host is ready.");
+                    return InvokeResult<VideoComposition>.FromError("Queue unavailable. Refresh and resume.");
+                }
+                return InvokeResult<VideoComposition>.Create(null);
+            }
+            finally { if (!accepted) ActiveNarrations.TryRemove(key, out _); }
+        }
+
+        private async Task RecordNarrationAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, string run, int? completed, string error)
+        {
+            var source = await GetSourceAsync(request.EntityType, request.EntityId, org, user);
+            var item = source?.Source.VideoCompositionInfo?.Deliverables?.FirstOrDefault(x => x.Id == request.DeliverableId);
+            if (item == null || item.NarrationRunId != run || item.Composition != null)
+                throw new InvalidOperationException("Narration run superseded.");
+            if (completed.HasValue) item.NarratedSlides = completed.Value;
+            item.NarrationUpdatedUtc = DateTimeOffset.UtcNow.ToString("O");
+            item.NarrationState = error == null ? "Running" : "Interrupted";
+            item.NarrationError = error;
+            var saved = await PatchVideoCompositionInfoInternalAsync(request.EntityType, source.Entity, source.Source.VideoCompositionInfo, org, user, CancellationToken.None);
+            if (!saved.Successful) throw new InvalidOperationException("Could not save narration progress.");
+        }
+
+        private async Task<InvokeResult<VideoComposition>> GenerateCapabilityAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, string run)
         {
             if (request == null || String.IsNullOrWhiteSpace(request.DeliverableId) || String.IsNullOrWhiteSpace(request.TrexelId))
                 return InvokeResult<VideoComposition>.FromError("Select a prepared capability presenter deliverable.");
@@ -386,10 +469,23 @@ namespace LagoVista.MediaServices.Managers
             for (var index = 0; index < content.Slides.Count; index++)
                 scripts.Add((content.Slides[index].NarrationScript, $"VideoPresentation[{index}].NarrationScript"));
 
+            var previous = _productions == null ? new List<VideoProduction>() :
+                (await _productions.GetFullVideoProductionsForTargetAsync(request.EntityType, request.EntityId, org.Id))
+                .Where(p => p.OwnerOrganization?.Id == org.Id && p.SourceDeliverableId == request.DeliverableId).ToList();
             var audioResources = new List<EntityHeader>();
             foreach (var item in scripts)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (run != null) await RecordNarrationAsync(request, org, user, run, audioResources.Count, null);
+                var ready = previous.FirstOrDefault(p => p.SourceEntityProperty == item.SourceProperty &&
+                    p.Script == item.Script && p.VoiceId == voice.VoiceId && p.Locale == locale &&
+                    p.VideoAvatar?.Id == avatar.Id && p.Status?.Value == VideoProductionStatus.PreviewAudioReady &&
+                    !String.IsNullOrWhiteSpace(p.PreviewAudioMediaResource?.Id));
+                if (ready != null)
+                {
+                    audioResources.Add(ready.PreviewAudioMediaResource);
+                    continue;
+                }
                 var production = new VideoProduction
                 {
                     Id = Guid.NewGuid().ToId(),
@@ -432,6 +528,7 @@ namespace LagoVista.MediaServices.Managers
                 audioResources.Add(audio);
             }
 
+            if (run != null) await RecordNarrationAsync(request, org, user, run, audioResources.Count, null);
             var blocks = ExpandCapabilityScenes(scenes.Result, content, presenter.FinalVideoMediaResource, presenterMedia.DurationSeconds,
                 audioResources, template.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9, trexel.GetContent());
             return await CreateCompositionCoreAsync(request, org, user, cancellationToken, blocks);

@@ -52,6 +52,12 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class EntityVideoCompositionDeliverable
     {
+        public string NarrationRunId { get; set; }
+        public string NarrationState { get; set; }
+        public string NarrationUpdatedUtc { get; set; }
+        public int NarratedSlides { get; set; }
+        public string NarrationError { get; set; }
+
         public EntityVideoCompositionDeliverable()
         {
             Id = Guid.NewGuid().ToId();
@@ -159,6 +165,7 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class CreateEntityVideoCompositionRequest
     {
+        public bool RunInBackground { get; set; }
         public string EntityType { get; set; }
 
         public string EntityId { get; set; }
