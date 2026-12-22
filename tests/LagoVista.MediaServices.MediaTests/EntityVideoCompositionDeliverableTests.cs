@@ -145,7 +145,7 @@ namespace LagoVista.MediaServices.MediaTests
         [TestMethod]
         public void CapabilityTemplateRefreshReusesMediaAndAppliesUpdatedSceneDesign()
         {
-            var template = new VideoCompositionTemplate { Id = "master", Version = 1 };
+            var template = new VideoCompositionTemplate { Id = "A17E0000000000000000000000000301", Name = "Capability master", Version = 1 };
             var presenter = new VideoCompositionBlock { Key = "presenter", SortOrder = 0, Type = VideoCompositionBlockType.Video, Role = VideoCompositionBlockRole.Content };
             var detail = new VideoCompositionBlock { Key = "details", SortOrder = 1, Type = VideoCompositionBlockType.ImageAudio, Role = VideoCompositionBlockRole.Content, MediaResource = EntityHeader.Create("old-art", "Old artwork") };
             var closing = new VideoCompositionBlock { Key = "closing", SortOrder = 2, Type = VideoCompositionBlockType.Video, Role = VideoCompositionBlockRole.CallToAction, MediaResource = EntityHeader.Create("old-ending", "Old closing") };
