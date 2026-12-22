@@ -49,6 +49,76 @@ namespace LagoVista.MediaServices.MediaTests
                 new Mock<ICacheProvider>().Object);
         }
 
+        [DataTestMethod]
+        [DataRow("pending")]
+        [DataRow("processing")]
+        public async Task VideoStatus_V3ReturnsInProgressState(string status)
+        {
+            var service = CreateService(request =>
+            {
+                Assert.AreEqual(HttpMethod.Get, request.Method);
+                Assert.AreEqual("https://api.heygen.com/v3/videos/video%2F123", request.RequestUri.AbsoluteUri);
+                Assert.IsTrue(request.Headers.Contains("x-api-key"));
+                Assert.AreEqual("test-key", System.Linq.Enumerable.Single(request.Headers.GetValues("x-api-key")));
+                return "{\"data\":{\"id\":\"video/123\",\"status\":\"" + status + "\"}}";
+            });
+
+            var result = await service.GetVideoStatusAsync("video/123");
+
+            Assert.IsTrue(result.Successful);
+            Assert.AreEqual("video/123", result.Result.VideoId);
+            Assert.AreEqual(status, result.Result.Status);
+            Assert.IsNull(result.Result.VideoUrl);
+            Assert.IsFalse(result.Result.DurationSeconds.HasValue);
+        }
+
+        [TestMethod]
+        public async Task VideoStatus_V3MapsCompletedArtifactsAndDuration()
+        {
+            var service = CreateService(request => @"{""data"":{""id"":""provider-id"",""status"":""completed"",
+                ""video_url"":""https://example.test/video.mp4"",""thumbnail_url"":""https://example.test/thumb.jpg"",
+                ""subtitle_url"":""https://example.test/subtitles.srt"",""duration"":30.5}}");
+
+            var result = await service.GetVideoStatusAsync("requested-id");
+
+            Assert.IsTrue(result.Successful);
+            Assert.AreEqual("provider-id", result.Result.VideoId);
+            Assert.AreEqual("completed", result.Result.Status);
+            Assert.AreEqual("https://example.test/video.mp4", result.Result.VideoUrl);
+            Assert.AreEqual("https://example.test/thumb.jpg", result.Result.ThumbnailUrl);
+            Assert.AreEqual("https://example.test/subtitles.srt", result.Result.CaptionUrl);
+            Assert.AreEqual(30.5m, result.Result.DurationSeconds.Value);
+        }
+
+        [TestMethod]
+        public async Task VideoStatus_V3MapsFailedRenderDetails()
+        {
+            var service = CreateService(request => @"{""data"":{""id"":""video-1"",""status"":""failed"",
+                ""failure_code"":""rendering_failed"",""failure_message"":""Render timed out""}}");
+
+            var result = await service.GetVideoStatusAsync("video-1");
+
+            Assert.IsTrue(result.Successful);
+            Assert.AreEqual("failed", result.Result.Status);
+            Assert.AreEqual("rendering_failed", result.Result.ErrorCode);
+            Assert.AreEqual("Render timed out", result.Result.ErrorMessage);
+        }
+
+        [TestMethod]
+        public async Task VideoStatus_V3PreservesHttpFailure()
+        {
+            var service = CreateService(request => new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = new StringContent("video not found")
+            });
+
+            var result = await service.GetVideoStatusAsync("missing");
+
+            Assert.IsFalse(result.Successful);
+            StringAssert.Contains(result.Errors[0].Message, "status 404");
+            StringAssert.Contains(result.Errors[0].Message, "video not found");
+        }
+
         [TestMethod]
         public async Task RequestLogs_Retry503AndUseConfirmedUsdWhenProviderRecovers()
         {

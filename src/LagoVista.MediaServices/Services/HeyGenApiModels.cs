@@ -406,6 +406,9 @@ namespace LagoVista.MediaServices.Services
 
     public class HeyGenVideoDetails
     {
+        [JsonProperty("id")]
+        public string Id { get; set; }
+
         [JsonProperty("video_id")]
         public string VideoId { get; set; }
 
@@ -417,6 +420,9 @@ namespace LagoVista.MediaServices.Services
 
         [JsonProperty("thumbnail_url")]
         public string ThumbnailUrl { get; set; }
+
+        [JsonProperty("subtitle_url")]
+        public string SubtitleUrl { get; set; }
 
         [JsonProperty("caption_url")]
         public string CaptionUrl { get; set; }
