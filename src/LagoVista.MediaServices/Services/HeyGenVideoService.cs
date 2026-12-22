@@ -595,45 +595,22 @@ namespace LagoVista.MediaServices.Services
 
         public async Task<InvokeResult<HeyGenVideoStatusResult>> GetVideoStatusAsync(string videoId, CancellationToken cancellationToken = default)
         {
-            if (String.IsNullOrWhiteSpace(videoId))
+            var video = await GetVideoAsync(videoId, cancellationToken);
+            if (!video.Successful)
             {
-                return InvokeResult<HeyGenVideoStatusResult>.FromError("HeyGen video ID is required.");
-            }
-
-            if (String.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenVideoStatusResult>.FromError("HeyGen API key has not been configured.");
-            }
-
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"v1/video_status.get?video_id={Uri.EscapeDataString(videoId)}");
-
-            request.Headers.Add("x-api-key", _settings.HeyGenApiKey);
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            var responseContent = await response.Content.ReadAsStringAsync();
-
-            if (!response.IsSuccessStatusCode)
-            {
-                return InvokeResult<HeyGenVideoStatusResult>.FromError($"HeyGen video status request failed with status {(int)response.StatusCode}: {responseContent}");
-            }
-
-            var statusResponse = JsonConvert.DeserializeObject<HeyGenVideoStatusResponse>(responseContent);
-
-            if (statusResponse?.Data == null)
-            {
-                return InvokeResult<HeyGenVideoStatusResult>.FromError("HeyGen video status request completed without returning video data.");
+                return video.ToInvokeResult<HeyGenVideoStatusResult>();
             }
 
             return InvokeResult<HeyGenVideoStatusResult>.Create(new HeyGenVideoStatusResult
             {
-                VideoId = statusResponse.Data.VideoId,
-                Status = statusResponse.Data.Status,
-                VideoUrl = statusResponse.Data.VideoUrl,
-                ThumbnailUrl = statusResponse.Data.ThumbnailUrl,
-                CaptionUrl = statusResponse.Data.CaptionUrl,
-                DurationSeconds = statusResponse.Data.DurationSeconds,
-                ErrorCode = statusResponse.Data.Error?.Code,
-                ErrorMessage = statusResponse.Data.Error?.Message
+                VideoId = video.Result.VideoId,
+                Status = video.Result.Status,
+                VideoUrl = video.Result.VideoUrl,
+                ThumbnailUrl = video.Result.ThumbnailUrl,
+                CaptionUrl = video.Result.CaptionUrl,
+                DurationSeconds = video.Result.Duration,
+                ErrorCode = video.Result.FailureCode,
+                ErrorMessage = video.Result.FailureMessage
             });
         }
 
@@ -816,10 +793,16 @@ namespace LagoVista.MediaServices.Services
                 return InvokeResult<HeyGenVideoDetails>.FromError("HeyGen video request completed without returning video data.");
             }
 
-            if (String.IsNullOrWhiteSpace(videoResponse.Data.VideoId))
+            if (!String.IsNullOrWhiteSpace(videoResponse.Data.Id))
+            {
+                videoResponse.Data.VideoId = videoResponse.Data.Id;
+            }
+            else if (String.IsNullOrWhiteSpace(videoResponse.Data.VideoId))
             {
                 videoResponse.Data.VideoId = videoId;
             }
+
+            videoResponse.Data.CaptionUrl = videoResponse.Data.SubtitleUrl ?? videoResponse.Data.CaptionUrl;
 
             return InvokeResult<HeyGenVideoDetails>.Create(videoResponse.Data);
         }
