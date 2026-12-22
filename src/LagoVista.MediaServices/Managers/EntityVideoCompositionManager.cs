@@ -70,7 +70,7 @@ namespace LagoVista.MediaServices.Managers
         public Task<InvokeResult<VideoComposition>> CreateCompositionAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
             => CreateCompositionCoreAsync(request, org, user, cancellationToken);
 
-        private async Task<InvokeResult<VideoComposition>> CreateCompositionCoreAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, List<VideoCompositionBlock> capabilityBlocks = null)
+        private async Task<InvokeResult<VideoComposition>> CreateCompositionCoreAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, List<VideoCompositionBlock> capabilityBlocks = null, VideoCompositionContent capabilityPresenter = null)
         {
             if (request == null)
             {
@@ -181,6 +181,8 @@ namespace LagoVista.MediaServices.Managers
                 SourceCompositionTemplate = template.ToEntityHeader(),
                 SourceCompositionTemplateVersion = template.Version,
                 SourceVideoAvatar = videoAvatar,
+                SourcePresenterTitle = capabilityPresenter?.Title,
+                SourcePresenterSubtitle = capabilityPresenter?.Subtitle,
                 SourceContentSha256 = sourceContentSha256
             };
 
@@ -531,7 +533,111 @@ namespace LagoVista.MediaServices.Managers
             if (run != null) await RecordNarrationAsync(request, org, user, run, audioResources.Count, null);
             var blocks = ExpandCapabilityScenes(scenes.Result, content, presenter.FinalVideoMediaResource, presenterMedia.DurationSeconds,
                 audioResources, template.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9, trexel.GetContent());
-            return await CreateCompositionCoreAsync(request, org, user, cancellationToken, blocks);
+            return await CreateCompositionCoreAsync(request, org, user, cancellationToken, blocks, trexel.GetContent());
+        }
+
+        public async Task<InvokeResult> RefreshCapabilityTemplateAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
+        {
+            if (composition?.SourceEntityType != "BusinessCapability" || String.IsNullOrWhiteSpace(composition.SourceCompositionTemplate?.Id))
+                return InvokeResult.FromError("Select a capability composition with a source template.");
+            var source = await GetSourceAsync("BusinessCapability", composition.SourceEntity?.Id, org, user, cancellationToken);
+            if (source == null)
+                return InvokeResult.FromError("The source Business Capability could not be found.");
+            var template = await _templateManager.GetVideoCompositionTemplateAsync(composition.SourceCompositionTemplate.Id, org, user);
+            var scenes = await ResolveCapabilityScenesAsync(template, org, user);
+            if (!scenes.Successful)
+                return scenes;
+            var error = ApplyCapabilityTemplate(composition, template, scenes.Result, source.GetContent());
+            return String.IsNullOrWhiteSpace(error) ? InvokeResult.Success : InvokeResult.FromError(error);
+        }
+
+        // Re-expand the latest scene designs against already-produced media. The source
+        // content hash is checked against the version actually used at generation time,
+        // not the latest template version, so a design edit never requires another render.
+        public static string ApplyCapabilityTemplate(VideoComposition composition, VideoCompositionTemplate template,
+            List<VideoCompositionBlock> scenes, VideoCompositionContent content)
+        {
+            if (composition?.SourceEntityType != "BusinessCapability" || template == null ||
+                !String.Equals(composition.SourceCompositionTemplate?.Id, template.Id, StringComparison.OrdinalIgnoreCase))
+                return "The selected template does not match this capability composition.";
+            if (composition.AspectRatio?.Value != template.AspectRatio?.Value)
+                return "The capability template aspect ratio changed. Prepare a compatible presenter deliverable.";
+            var error = ValidateCapabilityContent(content);
+            if (error != null) return error;
+            var originalHash = CalculateSourceContentSha256(content, template, composition.SourceVideoAvatar, composition.SourceCompositionTemplateVersion);
+            if (!String.Equals(composition.SourceContentSha256, originalHash, StringComparison.OrdinalIgnoreCase))
+                return "The saved capability content changed or cannot be matched to its existing narration. Prepare a new deliverable before assembling.";
+            var oldBlocks = composition.Blocks ?? new List<VideoCompositionBlock>();
+            var presenters = oldBlocks.Where(b => b.Role == VideoCompositionBlockRole.Content && b.Type == VideoCompositionBlockType.Video).ToList();
+            var slides = oldBlocks.Where(b => b.Type == VideoCompositionBlockType.ImageAudio &&
+                b.Key?.StartsWith("capability-slide-", StringComparison.Ordinal) == true).OrderBy(b => b.SortOrder).ToList();
+            if (presenters.Count != 1 || String.IsNullOrWhiteSpace(presenters[0].MediaResource?.Id) ||
+                slides.Count != content.Slides.Count || slides.Any(b => String.IsNullOrWhiteSpace(b.AudioMediaResource?.Id)))
+                return "The existing capability composition is missing its presenter or slide narration.";
+            if (SelectCapabilityContentBlock(scenes) == null ||
+                scenes.Count(b => b.Role == VideoCompositionBlockRole.Content && b.Type == VideoCompositionBlockType.Video) != 1)
+                return "The capability template must contain its presenter and slide scenes.";
+
+            // Older compositions materialized presenter labels without retaining the
+            // presenter metadata. Recover those values by stable label identity.
+            string PriorPresenterLabel(VideoCompositionLabelBinding binding)
+            {
+                foreach (var scene in scenes)
+                {
+                    var previous = oldBlocks.FirstOrDefault(b => b.Key == scene.Key);
+                    foreach (var label in scene.CompositionLabels ?? new List<VideoCompositionTextLabel>())
+                    {
+                        if (label.Binding != binding || String.IsNullOrWhiteSpace(label.Id)) continue;
+                        var saved = previous?.CompositionLabels?.FirstOrDefault(l => l.Id == label.Id && l.Binding == VideoCompositionLabelBinding.None);
+                        if (!String.IsNullOrWhiteSpace(saved?.Text)) return saved.Text;
+                    }
+                }
+                return null;
+            }
+            var presenter = presenters[0];
+            var presenterContent = new VideoCompositionContent
+            {
+                Title = composition.SourcePresenterTitle ?? PriorPresenterLabel(VideoCompositionLabelBinding.Title) ?? composition.SourceVideoAvatar?.Text,
+                Subtitle = composition.SourcePresenterSubtitle ?? PriorPresenterLabel(VideoCompositionLabelBinding.Subtitle)
+            };
+            var fresh = ExpandCapabilityScenes(scenes, content, presenter.MediaResource, presenter.DurationSeconds,
+                slides.Select(b => b.AudioMediaResource).ToList(), composition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9, presenterContent);
+            var slideIndex = 0;
+            foreach (var block in fresh)
+            {
+                var isSlide = block.Type == VideoCompositionBlockType.ImageAudio && block.Key?.StartsWith("capability-slide-", StringComparison.Ordinal) == true;
+                var old = isSlide ? slides[slideIndex++] :
+                    block.Role == VideoCompositionBlockRole.Content && block.Type == VideoCompositionBlockType.Video ? presenter :
+                    oldBlocks.FirstOrDefault(b => b.Key == block.Key);
+                if (old == null) continue;
+                block.Id = old.Id;
+                if (isSlide)
+                {
+                    // Generated labels get new IDs during expansion; retain them on
+                    // unchanged content so repeated assembly has a stable input hash.
+                    var priorLabels = old.CompositionLabels ?? new List<VideoCompositionTextLabel>();
+                    if (priorLabels.Count == block.CompositionLabels.Count)
+                        for (var index = 0; index < priorLabels.Count; index++)
+                            if (priorLabels[index].Text == block.CompositionLabels[index].Text)
+                                block.CompositionLabels[index].Id = priorLabels[index].Id;
+                }
+            }
+            var before = composition.CalculateCurrentInputSha256();
+            composition.Blocks = fresh;
+            composition.BackgroundMediaResource = template.BackgroundMediaResource;
+            composition.BackgroundAudioMediaResource = template.BackgroundAudioMediaResource;
+            composition.BackgroundAudioVolume = template.BackgroundAudioVolume;
+            composition.BackgroundAudioFadeInSeconds = template.BackgroundAudioFadeInSeconds;
+            composition.BackgroundAudioFadeOutSeconds = template.BackgroundAudioFadeOutSeconds;
+            composition.LoopBackgroundAudio = template.LoopBackgroundAudio;
+            composition.SourceCompositionTemplate = template.ToEntityHeader();
+            composition.SourceCompositionTemplateVersion = template.Version;
+            composition.SourcePresenterTitle = presenterContent.Title;
+            composition.SourcePresenterSubtitle = presenterContent.Subtitle;
+            composition.SourceContentSha256 = CalculateSourceContentSha256(content, template, composition.SourceVideoAvatar);
+            if (!String.Equals(before, composition.CalculateCurrentInputSha256(), StringComparison.OrdinalIgnoreCase))
+                composition.IsReady = false;
+            return null;
         }
 
         private async Task<InvokeResult<List<VideoCompositionBlock>>> ResolveCapabilityScenesAsync(VideoCompositionTemplate template, EntityHeader org, EntityHeader user)
@@ -713,7 +819,7 @@ namespace LagoVista.MediaServices.Managers
             return null;
         }
 
-        public async Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
+        public async Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default, string deliverableId = null)
         {
             var source = await GetSourceAsync(entityType, entityId, org, user, cancellationToken).ConfigureAwait(false);
             if (source == null)
@@ -722,6 +828,39 @@ namespace LagoVista.MediaServices.Managers
             }
 
             var info = source.Source.VideoCompositionInfo;
+            if (String.Equals(entityType, "BusinessCapability", StringComparison.OrdinalIgnoreCase))
+            {
+                var deliverable = !String.IsNullOrWhiteSpace(deliverableId)
+                    ? info?.Deliverables?.FirstOrDefault(d => d.Id == deliverableId)
+                    : info?.Composition == null && info?.Deliverables?.Count(d => d.Composition != null) == 1
+                        ? info.Deliverables.Single(d => d.Composition != null) : null;
+                var binding = !String.IsNullOrWhiteSpace(deliverableId) ? deliverable?.Composition : deliverable?.Composition ?? info?.Composition;
+                if (binding == null)
+                    return InvokeResult<VideoComposition>.FromError("Select a capability video deliverable to synchronize.");
+                var capability = await _compositionManager.GetVideoCompositionAsync(binding.Id, org, user);
+                if (capability == null)
+                    return InvokeResult<VideoComposition>.FromError("The bound capability composition could not be found.");
+                var refreshed = await RefreshCapabilityTemplateAsync(capability, org, user, cancellationToken);
+                if (!refreshed.Successful) return refreshed.ToInvokeResult<VideoComposition>();
+                capability.LastUpdatedBy = user;
+                capability.LastUpdatedDate = UtcTimestamp.Now;
+                var saved = await _compositionManager.UpdateVideoCompositionAsync(capability, org, user);
+                if (!saved.Successful) return saved.ToInvokeResult<VideoComposition>();
+                if (deliverable != null)
+                {
+                    deliverable.TemplateVersion = capability.SourceCompositionTemplateVersion;
+                    deliverable.CompositionTemplate = capability.SourceCompositionTemplate;
+                    deliverable.SourceContentSha256 = capability.SourceContentSha256;
+                }
+                else
+                {
+                    info.TemplateVersion = capability.SourceCompositionTemplateVersion;
+                    info.CompositionTemplate = capability.SourceCompositionTemplate;
+                    info.SourceContentSha256 = capability.SourceContentSha256;
+                }
+                var updated = await PatchVideoCompositionInfoInternalAsync(entityType, source.Entity, info, org, user, cancellationToken);
+                return updated.Successful ? InvokeResult<VideoComposition>.Create(capability) : updated.ToInvokeResult<VideoComposition>();
+            }
             if (info?.Composition == null || String.IsNullOrWhiteSpace(info.Composition.Id))
             {
                 return InvokeResult<VideoComposition>.FromError($"Entity '{source.Entity.Name}' is not bound to a video composition.");
@@ -900,7 +1039,7 @@ namespace LagoVista.MediaServices.Managers
             return JsonConvert.DeserializeObject<List<VideoCompositionBlock>>(JsonConvert.SerializeObject(blocks)) ?? new List<VideoCompositionBlock>();
         }
 
-        private static string CalculateSourceContentSha256(VideoCompositionContent content, VideoCompositionTemplate template, EntityHeader videoAvatar)
+        public static string CalculateSourceContentSha256(VideoCompositionContent content, VideoCompositionTemplate template, EntityHeader videoAvatar, int? templateVersion = null)
         {
             var value = new StringBuilder();
             value.AppendLine($"title={NormalizeHashValue(content?.Title)}");
@@ -914,7 +1053,7 @@ namespace LagoVista.MediaServices.Managers
                 value.AppendLine($"slideNarration={NormalizeHashValue(slide?.NarrationScript)}");
             }
             value.AppendLine($"templateId={NormalizeHashValue(template?.Id)}");
-            value.AppendLine($"templateVersion={template?.Version ?? 0}");
+            value.AppendLine($"templateVersion={templateVersion ?? template?.Version ?? 0}");
             value.AppendLine($"videoAvatarId={NormalizeHashValue(videoAvatar?.Id)}");
 
             using var sha256 = SHA256.Create();

@@ -442,6 +442,8 @@ namespace LagoVista.MediaServices.Models
         public string VideoDisclosurePolicyVersion { get; set; }
 
         public EntityHeader SourceVideoAvatar { get; set; }
+        public string SourcePresenterTitle { get; set; }
+        public string SourcePresenterSubtitle { get; set; }
 
         public string SourceScript { get; set; }
 

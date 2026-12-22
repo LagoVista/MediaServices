@@ -48,9 +48,9 @@ namespace LagoVista.MediaServices.Rest.Controllers
         }
 
         [HttpPost("/api/media/entityvideocomposition/{entityType}/{entityId}/sync")]
-        public Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, CancellationToken cancellationToken = default)
+        public Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, CancellationToken cancellationToken = default, string deliverableId = null)
         {
-            return _manager.SyncCompositionAsync(entityType, entityId, OrgEntityHeader, UserEntityHeader, cancellationToken);
+            return _manager.SyncCompositionAsync(entityType, entityId, OrgEntityHeader, UserEntityHeader, cancellationToken, deliverableId);
         }
 
         [HttpPost("/api/media/entityvideocomposition/production")]

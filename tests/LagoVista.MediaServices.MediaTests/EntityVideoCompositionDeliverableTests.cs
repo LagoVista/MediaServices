@@ -143,6 +143,69 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void CapabilityTemplateRefreshReusesMediaAndAppliesUpdatedSceneDesign()
+        {
+            var template = new VideoCompositionTemplate { Id = "master", Version = 1 };
+            var presenter = new VideoCompositionBlock { Key = "presenter", SortOrder = 0, Type = VideoCompositionBlockType.Video, Role = VideoCompositionBlockRole.Content };
+            var detail = new VideoCompositionBlock { Key = "details", SortOrder = 1, Type = VideoCompositionBlockType.ImageAudio, Role = VideoCompositionBlockRole.Content, MediaResource = EntityHeader.Create("old-art", "Old artwork") };
+            var closing = new VideoCompositionBlock { Key = "closing", SortOrder = 2, Type = VideoCompositionBlockType.Video, Role = VideoCompositionBlockRole.CallToAction, MediaResource = EntityHeader.Create("old-ending", "Old closing") };
+            presenter.CompositionLabels.Add(new VideoCompositionTextLabel { Binding = VideoCompositionLabelBinding.Title, Text = "Presenter" });
+            var scenes = new List<VideoCompositionBlock> { presenter, detail, closing };
+            var content = new VideoCompositionContent { Script = "Introduction", Title = "Capability" };
+            content.Slides.Add(new VideoCompositionSlideContent { Title = "Slide 1", BulletPoints = new List<string> { "First" }, NarrationScript = "First narration" });
+            content.Slides.Add(new VideoCompositionSlideContent { Title = "Slide 2", BulletPoints = new List<string> { "Second" }, NarrationScript = "Second narration" });
+            var audio = new List<EntityHeader> { EntityHeader.Create("audio-1", "Audio 1"), EntityHeader.Create("audio-2", "Audio 2") };
+            var composition = new VideoComposition
+            {
+                SourceEntityType = "BusinessCapability",
+                SourceCompositionTemplate = template.ToEntityHeader(),
+                SourceCompositionTemplateVersion = 1,
+                SourceContentSha256 = EntityVideoCompositionManager.CalculateSourceContentSha256(content, template, null),
+                SourcePresenterTitle = "Existing presenter",
+                Blocks = EntityVideoCompositionManager.ExpandCapabilityScenes(scenes, content, EntityHeader.Create("actual-video", "Presenter"), 9, audio,
+                    VideoProductionAspectRatio.Landscape16x9, new VideoCompositionContent { Title = "Existing presenter" })
+            };
+            var ids = composition.Blocks.Where(b => b.Type == VideoCompositionBlockType.ImageAudio).Select(b => b.Id).ToArray();
+            template.Version = 2;
+            template.BackgroundAudioMediaResource = EntityHeader.Create("music", "New music");
+            template.BackgroundAudioVolume = .35;
+            presenter.PresenterScale = .8;
+            // A referenced block design can change without a master version increment;
+            // the current scene resolution is supplied to the same expansion every time.
+            detail.MediaResource = EntityHeader.Create("new-art", "New artwork");
+            detail.SortOrder = 2;
+            closing.MediaResource = EntityHeader.Create("new-ending", "New closing");
+            closing.SortOrder = 1;
+            Assert.IsNull(EntityVideoCompositionManager.ApplyCapabilityTemplate(composition, template, scenes, content));
+            Assert.AreEqual(2, composition.SourceCompositionTemplateVersion);
+            Assert.AreEqual("actual-video", composition.Blocks[0].MediaResource.Id);
+            Assert.AreEqual(9.0, composition.Blocks[0].DurationSeconds.Value);
+            Assert.AreEqual(.8, composition.Blocks[0].PresenterScale);
+            Assert.AreEqual("Existing presenter", composition.Blocks[0].CompositionLabels[0].Text);
+            Assert.AreEqual("new-ending", composition.Blocks[1].MediaResource.Id);
+            Assert.AreEqual("music", composition.BackgroundAudioMediaResource.Id);
+            Assert.AreEqual(.35, composition.BackgroundAudioVolume);
+            var refreshed = composition.Blocks.Skip(2).ToArray();
+            CollectionAssert.AreEqual(ids, refreshed.Select(b => b.Id).ToArray());
+            CollectionAssert.AreEqual(new[] { "audio-1", "audio-2" }, refreshed.Select(b => b.AudioMediaResource.Id).ToArray());
+            Assert.IsTrue(refreshed.All(b => b.MediaResource.Id == "new-art"));
+            Assert.AreEqual("Slide 1", refreshed[0].CompositionLabels[0].Text);
+            var hash = composition.CalculateCurrentInputSha256();
+            Assert.IsNull(EntityVideoCompositionManager.ApplyCapabilityTemplate(composition, template, scenes, content));
+            Assert.AreEqual(hash, composition.CalculateCurrentInputSha256());
+            detail.MediaResource = EntityHeader.Create("newer-art", "Newer artwork");
+            Assert.IsNull(EntityVideoCompositionManager.ApplyCapabilityTemplate(composition, template, scenes, content));
+            Assert.AreEqual("newer-art", composition.Blocks[2].MediaResource.Id);
+            Assert.AreNotEqual(hash, composition.CalculateCurrentInputSha256());
+            content.Slides[0].NarrationScript = "Different narration";
+            template.Version = 3;
+            var blocks = composition.Blocks;
+            Assert.IsNotNull(EntityVideoCompositionManager.ApplyCapabilityTemplate(composition, template, scenes, content));
+            Assert.AreSame(blocks, composition.Blocks);
+            Assert.AreEqual(2, composition.SourceCompositionTemplateVersion);
+        }
+
+        [TestMethod]
         public void LegacySingleCompositionRemainsAValidDefaultDeliverable()
         {
             var info = new EntityVideoCompositionInfo

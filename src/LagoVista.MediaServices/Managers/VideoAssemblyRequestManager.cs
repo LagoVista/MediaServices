@@ -115,8 +115,19 @@ namespace LagoVista.MediaServices.Managers
 
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY COMPOSITION VALIDATED] CompositionId={composition.Id}, BlockCount={composition.Blocks.Count}, CurrentStatus={composition.Status?.Value}");
             var effectiveComposition = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
+            var capabilityRefresh = effectiveComposition.SourceEntityType == "BusinessCapability" &&
+                !String.IsNullOrWhiteSpace(effectiveComposition.SourceCompositionTemplate?.Id);
+            if (capabilityRefresh)
+            {
+                if (_capabilityScopes == null)
+                    return InvokeResult<VideoAssemblyPreparationResult>.FromError("Capability template refresh is unavailable.");
+                using var scope = _capabilityScopes.CreateScope();
+                var manager = scope.ServiceProvider.GetRequiredService<IEntityVideoCompositionManager>();
+                var refreshed = await manager.RefreshCapabilityTemplateAsync(effectiveComposition, org, user, cancellationToken);
+                if (!refreshed.Successful) return refreshed.ToInvokeResult<VideoAssemblyPreparationResult>();
+            }
             VideoCompositionContent savedSlides = null;
-            if (effectiveComposition.SourceEntityType == "BusinessCapability" && _capabilityScopes != null &&
+            if (!capabilityRefresh && effectiveComposition.SourceEntityType == "BusinessCapability" && _capabilityScopes != null &&
                 !String.IsNullOrWhiteSpace(effectiveComposition.SourceEntity?.Id) &&
                 effectiveComposition.Blocks.Any(EntityVideoCompositionManager.IsGeneratedBulletSlide))
             {
@@ -125,7 +136,7 @@ namespace LagoVista.MediaServices.Managers
                 var source = await manager.GetSourceAsync("BusinessCapability", effectiveComposition.SourceEntity.Id, org, user, cancellationToken);
                 savedSlides = source?.GetContent();
             }
-            var refreshedSlides = EntityVideoCompositionManager.RefreshGeneratedSlides(effectiveComposition, savedSlides);
+            var refreshedSlides = !capabilityRefresh && EntityVideoCompositionManager.RefreshGeneratedSlides(effectiveComposition, savedSlides);
             var masterResult = await RefreshTrexelTemplateAsync(effectiveComposition, org, user);
             if (!masterResult.Successful)
                 return masterResult.ToInvokeResult<VideoAssemblyPreparationResult>();
@@ -278,6 +289,22 @@ namespace LagoVista.MediaServices.Managers
                 composition.VideoDisclosurePolicyVersion = effectiveComposition.VideoDisclosurePolicyVersion;
             }
 
+            if (capabilityRefresh)
+            {
+                composition.Blocks = effectiveComposition.Blocks;
+                composition.BackgroundMediaResource = effectiveComposition.BackgroundMediaResource;
+                composition.BackgroundAudioMediaResource = effectiveComposition.BackgroundAudioMediaResource;
+                composition.BackgroundAudioVolume = effectiveComposition.BackgroundAudioVolume;
+                composition.BackgroundAudioFadeInSeconds = effectiveComposition.BackgroundAudioFadeInSeconds;
+                composition.BackgroundAudioFadeOutSeconds = effectiveComposition.BackgroundAudioFadeOutSeconds;
+                composition.LoopBackgroundAudio = effectiveComposition.LoopBackgroundAudio;
+                composition.SourceCompositionTemplate = effectiveComposition.SourceCompositionTemplate;
+                composition.SourceCompositionTemplateVersion = effectiveComposition.SourceCompositionTemplateVersion;
+                composition.SourceContentSha256 = effectiveComposition.SourceContentSha256;
+                composition.SourcePresenterTitle = effectiveComposition.SourcePresenterTitle;
+                composition.SourcePresenterSubtitle = effectiveComposition.SourcePresenterSubtitle;
+                composition.IsReady = effectiveComposition.IsReady;
+            }
             if (refreshedSlides) composition.Blocks = effectiveComposition.Blocks;
             composition.CurrentInputSha256 = effectiveComposition.CalculateCurrentInputSha256();
             composition.ExecutionInputSha256 = composition.CurrentInputSha256;
