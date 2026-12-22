@@ -23,13 +23,15 @@ namespace LagoVista.MediaServices.Rest.Controllers
         private readonly IMediaServicesManager _mediaServicesManager;
         private readonly IVideoProcessorStorageUrlService _videoProcessorStorageUrlService;
         private readonly IMediaLibraryRepo _mediaLibraryRepo;
+        private readonly IMediaServicesRepo _mediaRepo;
 
-        public VideoProductionController(IVideoProductionManager manager, IMediaServicesManager mediaServicesManager, IVideoProcessorStorageUrlService videoProcessorStorageUrlService, IMediaLibraryRepo mediaLibraryRepo, UserManager<AppUser> userManager, IAdminLogger logger) : base(userManager, logger)
+        public VideoProductionController(IVideoProductionManager manager, IMediaServicesManager mediaServicesManager, IVideoProcessorStorageUrlService videoProcessorStorageUrlService, IMediaLibraryRepo mediaLibraryRepo, IMediaServicesRepo mediaRepo, UserManager<AppUser> userManager, IAdminLogger logger) : base(userManager, logger)
         {
             _manager = manager ?? throw new ArgumentNullException(nameof(manager));
             _mediaServicesManager = mediaServicesManager ?? throw new ArgumentNullException(nameof(mediaServicesManager));
             _videoProcessorStorageUrlService = videoProcessorStorageUrlService ?? throw new ArgumentNullException(nameof(videoProcessorStorageUrlService));
             _mediaLibraryRepo = mediaLibraryRepo ?? throw new ArgumentNullException(nameof(mediaLibraryRepo));
+            _mediaRepo = mediaRepo ?? throw new ArgumentNullException(nameof(mediaRepo));
         }
 
         [HttpGet("/api/media/videoproduction/factory")]
@@ -203,7 +205,9 @@ namespace LagoVista.MediaServices.Rest.Controllers
                     : (thumbnail ? "The generated video thumbnail is not available." : "The generated video file is not available."));
             }
 
-            var readUrlResult = await _videoProcessorStorageUrlService.CreateReadUrlAsync(OrgEntityHeader.Id, storageReferenceName, cancellationToken);
+            var readUrlResult = VideoProductionMediaRevision.UseMediaLibrary(mediaResource, revisionId, thumbnail)
+                ? await _mediaRepo.GetMediaReadUrlAsync(storageReferenceName, OrgEntityHeader.Id, cancellationToken)
+                : await _videoProcessorStorageUrlService.CreateReadUrlAsync(OrgEntityHeader.Id, storageReferenceName, cancellationToken);
             if (!readUrlResult.Successful)
             {
                 return BadRequest(readUrlResult.Errors[0].Message);

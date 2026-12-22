@@ -10,6 +10,9 @@ namespace LagoVista.MediaServices.Models
     /// </summary>
     public static class VideoProductionMediaRevision
     {
+        public static bool UseMediaLibrary(MediaResource resource, string revisionId, bool thumbnail)
+            => resource.IsFileUpload && !thumbnail && String.IsNullOrWhiteSpace(revisionId);
+
         public static string ResolveStorageReferenceName(MediaResource resource, string revisionId = null, bool thumbnail = false)
         {
             if (resource == null)

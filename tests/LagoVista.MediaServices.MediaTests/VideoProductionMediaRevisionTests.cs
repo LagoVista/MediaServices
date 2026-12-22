@@ -8,6 +8,18 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public class VideoProductionMediaRevisionTests
     {
+        [TestMethod]
+        public void OnlyCurrentUploadedVideoUsesMediaLibrary()
+        {
+            var video = CreateVideo();
+            video.IsFileUpload = true;
+            Assert.IsTrue(VideoProductionMediaRevision.UseMediaLibrary(video, null, false));
+            Assert.IsFalse(VideoProductionMediaRevision.UseMediaLibrary(video, null, true));
+            Assert.IsFalse(VideoProductionMediaRevision.UseMediaLibrary(video, "REV-OLD", false));
+            video.IsFileUpload = false;
+            Assert.IsFalse(VideoProductionMediaRevision.UseMediaLibrary(video, null, false));
+        }
+
         private static MediaResource CreateVideo()
         {
             return new MediaResource
