@@ -199,7 +199,7 @@ namespace LagoVista.MediaServices.MediaTests
             Assert.AreNotEqual(hash, composition.CalculateCurrentInputSha256());
             var alternate = new VideoCompositionTemplate { Id = "A17E0000000000000000000000000302", Name = "Alternate master", Version = 2, AspectRatio = template.AspectRatio };
             Assert.IsNull(EntityVideoCompositionManager.ApplyCapabilityTemplate(composition, alternate, scenes, content));
-            Assert.AreEqual(alternate.Id, composition.SourceCompositionTemplate.Id);
+            Assert.AreEqual("A17E0000000000000000000000000302", composition.SourceCompositionTemplate.Id);
             Assert.AreEqual("actual-video", composition.Blocks[0].MediaResource.Id);
             CollectionAssert.AreEqual(new[] { "audio-1", "audio-2" }, composition.Blocks.Skip(2).Select(b => b.AudioMediaResource.Id).ToArray());
             content.Slides[0].NarrationScript = "Different narration";
