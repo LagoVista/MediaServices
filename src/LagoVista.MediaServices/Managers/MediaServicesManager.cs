@@ -941,7 +941,7 @@ namespace LagoVista.MediaServices.Managers
             var mediaItem = await _mediaRepo.GetMediaAsync(resource.GetCurrentStorageReferenceName(), orgId);
             if (!mediaItem.Successful)
             {
-                _downloadLogger.AddCustomEvent(LogLevel.Error, "MediaDownloadFailed",
+                _downloadLogger.AddCustomEvent(LagoVista.Core.PlatformSupport.LogLevel.Error, "MediaDownloadFailed",
                     $"MediaResourceId={resource.Id}, Name={resource.Name}, Revision={resource.CurrentRevision}, StorageKey={resource.GetCurrentStorageReferenceName()}, OrgId={orgId}, TraceId={Activity.Current?.Id}");
                 throw new RecordNotFoundException("Media File Contents", resource.GetCurrentStorageReferenceName());
             }
