@@ -546,7 +546,7 @@ namespace LagoVista.MediaServices.Managers
             var template = await _templateManager.GetVideoCompositionTemplateAsync(composition.SourceCompositionTemplate.Id, org, user);
             var scenes = await ResolveCapabilityScenesAsync(template, org, user);
             if (!scenes.Successful)
-                return scenes;
+                return InvokeResult.FromError(scenes.Errors.FirstOrDefault()?.Message ?? "Unable to resolve the capability template.");
             var error = ApplyCapabilityTemplate(composition, template, scenes.Result, source.GetContent());
             return String.IsNullOrWhiteSpace(error) ? InvokeResult.Success : InvokeResult.FromError(error);
         }
