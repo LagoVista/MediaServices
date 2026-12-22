@@ -196,7 +196,7 @@ namespace LagoVista.MediaServices.Managers
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY BLOCK RESOLUTION COMPLETED] CompositionId={composition.Id}, BlockCount={blocksResult.Result.Count}");
 
             var backgroundAudioSourceResult = await ResolveOptionalAssemblySourceAsync(
-                effectiveComposition.BackgroundAudioMediaResource,
+                effectiveComposition, null, effectiveComposition.BackgroundAudioMediaResource,
                 "composition background audio",
                 org,
                 user,
@@ -1065,7 +1065,7 @@ namespace LagoVista.MediaServices.Managers
                     }
 
                     _adminLogger.Trace($"{this.Tag()} [ASSEMBLY SOURCE URL CREATING] CompositionId={composition.Id}, BlockKey={block.Key}, MediaResourceId={mediaResource.Id}, IsFileUpload={mediaResource.IsFileUpload}, ResourceType={mediaResource.ResourceType?.Value}, StorageReferenceName={mediaResource.GetCurrentStorageReferenceName()}");
-                    var sourceResult = await _mediaSourceResolver.ResolveAsync(mediaResource, org.Id, cancellationToken);
+                    var sourceResult = await ResolveInputAsync(composition, block, "source", mediaResource, org.Id, cancellationToken);
                     if (!sourceResult.Successful)
                     {
                         return sourceResult.ToInvokeResult<List<VideoAssemblyBlock>>();
@@ -1115,7 +1115,7 @@ namespace LagoVista.MediaServices.Managers
                         return InvokeResult<List<VideoAssemblyBlock>>.FromError($"Background media resource '{backgroundMediaResource.Name}' for block '{block.Key}' must be an image or video.");
                     }
 
-                    var backgroundResult = await _mediaSourceResolver.ResolveAsync(backgroundMediaResource, org.Id, cancellationToken);
+                    var backgroundResult = await ResolveInputAsync(composition, block, "background", backgroundMediaResource, org.Id, cancellationToken);
                     if (!backgroundResult.Successful)
                     {
                         return backgroundResult.ToInvokeResult<List<VideoAssemblyBlock>>();
@@ -1137,14 +1137,14 @@ namespace LagoVista.MediaServices.Managers
                 }
 
                 var narrationAudioResult = block.Type == VideoCompositionBlockType.ImageAudio
-                    ? await ResolveNarrationAudioSourceAsync(block.AudioMediaResource, block.Key, org, user, cancellationToken)
+                    ? await ResolveNarrationAudioSourceAsync(composition, block, block.AudioMediaResource, block.Key, org, user, cancellationToken)
                     : InvokeResult<VideoAssemblySource>.Create(null);
                 if (!narrationAudioResult.Successful)
                 {
                     return narrationAudioResult.ToInvokeResult<List<VideoAssemblyBlock>>();
                 }
 
-                var backgroundAudioResult = await ResolveOptionalAssemblySourceAsync(block.BackgroundAudioMediaResource, $"background audio for block '{block.Key}'", org, user, cancellationToken);
+                var backgroundAudioResult = await ResolveOptionalAssemblySourceAsync(composition, block, block.BackgroundAudioMediaResource, "background audio", org, user, cancellationToken);
                 if (!backgroundAudioResult.Successful)
                 {
                     return backgroundAudioResult.ToInvokeResult<List<VideoAssemblyBlock>>();
@@ -1153,7 +1153,7 @@ namespace LagoVista.MediaServices.Managers
                 var images = new List<VideoAssemblyImageOverlay>();
                 foreach (var image in block.OverlayImages ?? new List<VideoCompositionBlockImage>())
                 {
-                    var imageResult = await ResolveOptionalAssemblySourceAsync(image.MediaResource, $"overlay image for block '{block.Key}'", org, user, cancellationToken);
+                    var imageResult = await ResolveOptionalAssemblySourceAsync(composition, block, image.MediaResource, "overlay image", org, user, cancellationToken);
                     if (!imageResult.Successful)
                     {
                         return imageResult.ToInvokeResult<List<VideoAssemblyBlock>>();
@@ -1227,7 +1227,20 @@ namespace LagoVista.MediaServices.Managers
             return InvokeResult<List<VideoAssemblyBlock>>.Create(assemblyBlocks);
         }
 
-        private async Task<InvokeResult<VideoAssemblySource>> ResolveNarrationAudioSourceAsync(EntityHeader mediaResourceHeader, string blockKey, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
+        private async Task<InvokeResult<VideoAssemblySource>> ResolveInputAsync(VideoComposition composition, VideoCompositionBlock block,
+            string role, MediaResource asset, string orgId, CancellationToken cancellationToken)
+        {
+            var result = await _mediaSourceResolver.ResolveAsync(asset, orgId, cancellationToken);
+            if (result.Successful) return result;
+
+            var where = block == null ? "composition" : $"block '{block.Key}' (order {block.SortOrder}, {block.Type})";
+            var message = $"Cannot read {role} '{asset.Name ?? asset.FileName ?? asset.Id}' for {where} in '{composition.Name}'.";
+            _adminLogger.AddCustomEvent(LogLevel.Error, "VideoAssemblyInputFailed",
+                $"{message} CompositionId={composition.Id}, BlockId={block?.Id}, MediaResourceId={asset.Id}, Revision={asset.CurrentRevision}, StorageKey={asset.GetCurrentStorageReferenceName()}, OrgId={orgId}, TraceId={System.Diagnostics.Activity.Current?.Id}");
+            return InvokeResult<VideoAssemblySource>.FromError(message);
+        }
+
+        private async Task<InvokeResult<VideoAssemblySource>> ResolveNarrationAudioSourceAsync(VideoComposition composition, VideoCompositionBlock block, EntityHeader mediaResourceHeader, string blockKey, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
         {
             if (mediaResourceHeader == null || String.IsNullOrWhiteSpace(mediaResourceHeader.Id))
             {
@@ -1255,7 +1268,7 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoAssemblySource>.FromError($"Narration audio resource '{mediaResource.Name}' for block '{blockKey}' must have a positive duration.");
             }
 
-            var sourceResult = await _mediaSourceResolver.ResolveAsync(mediaResource, org.Id, cancellationToken);
+            var sourceResult = await ResolveInputAsync(composition, block, "narration", mediaResource, org.Id, cancellationToken);
             if (!sourceResult.Successful)
             {
                 return sourceResult;
@@ -1265,7 +1278,7 @@ namespace LagoVista.MediaServices.Managers
             return sourceResult;
         }
 
-        private async Task<InvokeResult<VideoAssemblySource>> ResolveOptionalAssemblySourceAsync(EntityHeader mediaResourceHeader, string description, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
+        private async Task<InvokeResult<VideoAssemblySource>> ResolveOptionalAssemblySourceAsync(VideoComposition composition, VideoCompositionBlock block, EntityHeader mediaResourceHeader, string description, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
         {
             if (mediaResourceHeader == null || String.IsNullOrWhiteSpace(mediaResourceHeader.Id))
             {
@@ -1283,7 +1296,7 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoAssemblySource>.FromError($"The {description} media resource '{mediaResource.Name}' is not ready.");
             }
 
-            return await _mediaSourceResolver.ResolveAsync(mediaResource, org.Id, cancellationToken);
+            return await ResolveInputAsync(composition, block, description, mediaResource, org.Id, cancellationToken);
         }
 
         private async Task<MediaResource> GetOrCreateOutputMediaResourceAsync(VideoComposition composition, EntityHeader org, EntityHeader user)

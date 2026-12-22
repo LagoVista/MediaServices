@@ -38,9 +38,12 @@ namespace LagoVista.MediaServices.Managers
         IAppConfig _appConfig;
         ICategoryManager _categoryManager;
 
+        private readonly IAdminLogger _downloadLogger;
+
         public MediaServicesManager(IMediaServicesRepo mediaRepo, ICategoryManager categoryManager, IMediaLibraryRepo libraryRepo,ITextToSpeechService textToSpeechService, IAdminLogger logger, IAppConfig appConfig, IDependencyManager depmanager, ISecurity security) :
             base(logger, appConfig, depmanager, security)
         {
+            _downloadLogger = logger;
             _mediaRepo = mediaRepo ?? throw new ArgumentNullException(nameof(mediaRepo));
             _libraryRepo = libraryRepo ?? throw new ArgumentNullException(nameof(libraryRepo));
             _textSpeechService = textToSpeechService ?? throw new ArgumentNullException(nameof(textToSpeechService));
@@ -938,7 +941,8 @@ namespace LagoVista.MediaServices.Managers
             var mediaItem = await _mediaRepo.GetMediaAsync(resource.GetCurrentStorageReferenceName(), orgId);
             if (!mediaItem.Successful)
             {
-                Console.WriteLine($"ERROR: Could not find media/image for orgid: {orgId} - mediaid: {resource.StorageReferenceName}");
+                _downloadLogger.AddCustomEvent(LogLevel.Error, "MediaDownloadFailed",
+                    $"MediaResourceId={resource.Id}, Name={resource.Name}, Revision={resource.CurrentRevision}, StorageKey={resource.GetCurrentStorageReferenceName()}, OrgId={orgId}, TraceId={Activity.Current?.Id}");
                 throw new RecordNotFoundException("Media File Contents", resource.GetCurrentStorageReferenceName());
             }
             response.Timings.AddRange(mediaItem.Timings);

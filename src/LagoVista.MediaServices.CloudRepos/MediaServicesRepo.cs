@@ -384,7 +384,11 @@ namespace LagoVista.MediaServices.CloudRepos
                 scope == VideoProcessorStorageUrlScope.Internal ? CloudStorageUrlScope.Internal : CloudStorageUrlScope.Public);
 
             if (!result.Successful)
+            {
+                _logger.AddCustomEvent(LogLevel.Error, "MediaStorageReadFailed",
+                    $"Operation=CreateReadUrl, Bucket={GetStorageContainerName(org)}, StorageKey={blobReferenceName}, TraceId={Activity.Current?.Id}");
                 return InvokeResult<string>.FromInvokeResult(result.ToInvokeResult());
+            }
 
             return InvokeResult<string>.Create(result.Result.ToString());
         }
@@ -395,7 +399,11 @@ namespace LagoVista.MediaServices.CloudRepos
             var result = await _fileStorage.GetFileAsync(GetStorageContainerName(org), blobReferenceName);
 
             if (!result.Successful)
+            {
+                _logger.AddCustomEvent(LogLevel.Error, "MediaStorageReadFailed",
+                    $"Operation=Download, Bucket={GetStorageContainerName(org)}, StorageKey={blobReferenceName}, TraceId={Activity.Current?.Id}");
                 return InvokeResult<byte[]>.FromInvokeResult(result.ToInvokeResult());
+            }
 
             var ms = sw.Elapsed.TotalMilliseconds;
             var timings = new List<ResultTiming>

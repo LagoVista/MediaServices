@@ -229,6 +229,7 @@ namespace LagoVista.MediaServices.MediaTests
             public readonly Mock<IVideoProcessorLauncher> Launcher = new Mock<IVideoProcessorLauncher>(MockBehavior.Strict);
             public readonly Mock<IVideoCompositionBlockTemplateManager> Templates = new Mock<IVideoCompositionBlockTemplateManager>(MockBehavior.Strict);
             public readonly VideoAssemblyRequestManager Manager;
+            public readonly Mock<IVideoAssemblyMediaSourceResolver> Sources = new Mock<IVideoAssemblyMediaSourceResolver>();
 
             public Fixture(VideoComposition composition)
             {
@@ -242,7 +243,7 @@ namespace LagoVista.MediaServices.MediaTests
                     Status = EntityHeader<MediaResourceStatus>.Create(MediaResourceStatus.Ready)
                 };
                 Media.Setup(manager => manager.GetMediaResourceRecordAsync(MediaId, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>())).ReturnsAsync(media);
-                var sources = new Mock<IVideoAssemblyMediaSourceResolver>();
+                var sources = Sources;
                 sources.Setup(resolver => resolver.ResolveAsync(It.IsAny<MediaResource>(), OrgId, It.IsAny<CancellationToken>()))
                     .ReturnsAsync(InvokeResult<VideoAssemblySource>.Create(new VideoAssemblySource
                     {
@@ -271,6 +272,24 @@ namespace LagoVista.MediaServices.MediaTests
                 Launcher.VerifyNoOtherCalls();
                 Media.Verify(manager => manager.GetMediaResourceRecordAsync("EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE", It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()), Times.Never);
             }
+        }
+
+        [TestMethod]
+        public async Task FailedReadIdentifiesInputWithoutLeakingStorageDetails()
+        {
+            var composition = Composition(VideoProductionAspectRatio.Landscape16x9);
+            composition.Blocks[0].CompositionLabels.Clear();
+            var fixture = new Fixture(composition);
+            fixture.Sources.Setup(x => x.ResolveAsync(It.IsAny<MediaResource>(), OrgId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(InvokeResult<VideoAssemblySource>.FromError("MinIO private.media?signature=secret"));
+            var result = await fixture.Manager.PrepareAssemblyRequestAsync(composition.Id, 3, Org, User);
+            Assert.IsFalse(result.Successful);
+            var message = result.Errors.Single().Message;
+            StringAssert.Contains(message, "Source image");
+            StringAssert.Contains(message, "scene");
+            StringAssert.Contains(message, composition.Name);
+            Assert.IsFalse(message.Contains("private.media") || message.Contains("secret"));
+            fixture.VerifyNoWrites();
         }
 
         [TestMethod]
