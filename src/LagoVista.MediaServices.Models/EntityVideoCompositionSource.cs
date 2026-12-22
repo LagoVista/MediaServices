@@ -210,6 +210,7 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class PrepareEntityVideoProductionRequest
     {
+        public string Orientation { get; set; }
         public string DeliverableId { get; set; }
         public string DeliverableName { get; set; }
         public string CompositionTemplateId { get; set; }

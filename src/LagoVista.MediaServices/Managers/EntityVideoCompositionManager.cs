@@ -241,8 +241,8 @@ namespace LagoVista.MediaServices.Managers
         public async Task<InvokeResult<EntityVideoProductionWorkspace>> PrepareCapabilityProductionAsync(PrepareEntityVideoProductionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
         {
             if (request == null || String.IsNullOrWhiteSpace(request.EntityId) || String.IsNullOrWhiteSpace(request.DeliverableId) ||
-                String.IsNullOrWhiteSpace(request.CompositionTemplateId) || String.IsNullOrWhiteSpace(request.TrexelId))
-                return InvokeResult<EntityVideoProductionWorkspace>.FromError("Select a Trexel, capability, template and independent deliverable.");
+                String.IsNullOrWhiteSpace(request.TrexelId))
+                return InvokeResult<EntityVideoProductionWorkspace>.FromError("Select a Trexel, capability and independent deliverable.");
 
             var source = await GetSourceAsync(request.EntityType, request.EntityId, org, user, cancellationToken);
             if (source == null)
@@ -252,10 +252,22 @@ namespace LagoVista.MediaServices.Managers
             if (contentError != null)
                 return InvokeResult<EntityVideoProductionWorkspace>.FromError(contentError);
 
-            var template = await _templateManager.GetVideoCompositionTemplateAsync(request.CompositionTemplateId, org, user);
-            var scenes = await ResolveCapabilityScenesAsync(template, org, user);
-            if (!scenes.Successful)
-                return scenes.ToInvokeResult<EntityVideoProductionWorkspace>();
+            await AuthorizeAsync(source.Entity, AuthorizeResult.AuthorizeActions.Update, user, org);
+            VideoCompositionTemplate template = null;
+            if (!String.IsNullOrWhiteSpace(request.CompositionTemplateId))
+            {
+                template = await _templateManager.GetVideoCompositionTemplateAsync(request.CompositionTemplateId, org, user);
+                var scenes = await ResolveCapabilityScenesAsync(template, org, user);
+                if (!scenes.Successful)
+                    return scenes.ToInvokeResult<EntityVideoProductionWorkspace>();
+            }
+            var orientation = request.Orientation?.Trim().ToLowerInvariant();
+            if (orientation != null && orientation != "landscape" && orientation != "portrait")
+                return InvokeResult<EntityVideoProductionWorkspace>.FromError("Select landscape or portrait orientation.");
+            var ratio = orientation == null ? template?.AspectRatio?.Value :
+                orientation == "portrait" ? VideoProductionAspectRatio.Portrait9x16 : VideoProductionAspectRatio.Landscape16x9;
+            if (!ratio.HasValue || (template != null && template.AspectRatio?.Value != ratio))
+                return InvokeResult<EntityVideoProductionWorkspace>.FromError("Select an orientation matching the optional template.");
 
             var trexel = await GetSourceAsync("VirtualTeamMember", request.TrexelId, org, user, cancellationToken);
             var avatar = await _videoAvatarManager.GetVideoAvatarAsync(request.VideoAvatarId, org, user);
@@ -267,7 +279,7 @@ namespace LagoVista.MediaServices.Managers
                 String.IsNullOrWhiteSpace(look.ProviderAvatarId))
                 return InvokeResult<EntityVideoProductionWorkspace>.FromError("The selected Trexel must have a ready active Look and default voice.");
 
-            var locale = String.IsNullOrWhiteSpace(request.Locale) ? (voice.Locale ?? template.DefaultLocale ?? VideoComposition.DefaultLocaleCode) : request.Locale.Trim();
+            var locale = String.IsNullOrWhiteSpace(request.Locale) ? (voice.Locale ?? template?.DefaultLocale ?? VideoComposition.DefaultLocaleCode) : request.Locale.Trim();
             var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
             info.Deliverables ??= new List<EntityVideoCompositionDeliverable>();
             var existing = info.Deliverables.FirstOrDefault(item => item.Id == request.DeliverableId);
@@ -303,7 +315,7 @@ namespace LagoVista.MediaServices.Managers
                 SourceDeliverableId = request.DeliverableId,
                 NotificationRunId = request.RunId
             };
-            production.Settings.AspectRatio = template.AspectRatio;
+            production.Settings.AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(ratio.Value);
             var addResult = await _videoProductionManager.AddVideoProductionAsync(production, org, user);
             if (!addResult.Successful)
                 return addResult.ToInvokeResult<EntityVideoProductionWorkspace>();
@@ -314,8 +326,8 @@ namespace LagoVista.MediaServices.Managers
                 Key = request.DeliverableKey,
                 Name = String.IsNullOrWhiteSpace(request.DeliverableName) ? production.Name : request.DeliverableName,
                 Locale = locale,
-                CompositionTemplate = template.ToEntityHeader(),
-                TemplateVersion = template.Version,
+                CompositionTemplate = template?.ToEntityHeader(),
+                TemplateVersion = template?.Version ?? 0,
                 VideoAvatar = avatar.ToEntityHeader(),
                 VideoAvatarLookId = look.Id,
                 VideoProduction = production.ToEntityHeader(),
@@ -431,11 +443,18 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoComposition>.FromError(error);
 
             var deliverable = source.Source.VideoCompositionInfo?.Deliverables?.FirstOrDefault(item => item.Id == request.DeliverableId);
-            if (deliverable == null || String.IsNullOrWhiteSpace(deliverable.VideoProduction?.Id) || deliverable.Composition != null)
-                return InvokeResult<VideoComposition>.FromError("Select a prepared presenter deliverable that does not already have a composition.");
-            if (deliverable.CompositionTemplate?.Id != request.CompositionTemplateId || deliverable.VideoAvatar?.Id != request.VideoAvatarId ||
+            if (deliverable == null || String.IsNullOrWhiteSpace(deliverable.VideoProduction?.Id))
+                return InvokeResult<VideoComposition>.FromError("Select a prepared presenter deliverable.");
+            await AuthorizeAsync(source.Entity, AuthorizeResult.AuthorizeActions.Update, user, org);
+            if (deliverable.VideoAvatar?.Id != request.VideoAvatarId ||
                 !String.Equals(deliverable.Locale, request.Locale, StringComparison.OrdinalIgnoreCase))
-                return InvokeResult<VideoComposition>.FromError("The selected template, avatar or locale changed. Prepare a new independent presenter deliverable.");
+                return InvokeResult<VideoComposition>.FromError("The selected avatar or locale changed. Prepare a new independent presenter deliverable.");
+            if (String.IsNullOrWhiteSpace(request.CompositionTemplateId))
+                return InvokeResult<VideoComposition>.FromError("Explicitly select a composition template.");
+            var priorTemplate = new VideoCompositionTemplate { Id = deliverable.CompositionTemplate?.Id };
+            var priorHash = CalculateSourceContentSha256(content, priorTemplate, deliverable.VideoAvatar, deliverable.TemplateVersion);
+            if (deliverable.Composition == null && !String.Equals(priorHash, deliverable.SourceContentSha256, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult<VideoComposition>.FromError("Saved capability content changed. Prepare a new independent presenter deliverable.");
 
             var presenter = await _videoProductionManager.GetVideoProductionAsync(deliverable.VideoProduction.Id, org, user);
             if (presenter == null || (presenter.Status?.Value != VideoProductionStatus.ProviderVideoReady && presenter.Status?.Value != VideoProductionStatus.Completed) ||
@@ -458,6 +477,33 @@ namespace LagoVista.MediaServices.Managers
             var scenes = await ResolveCapabilityScenesAsync(template, org, user);
             if (!scenes.Successful)
                 return scenes.ToInvokeResult<VideoComposition>();
+            if (presenter.Settings?.AspectRatio?.Value != template.AspectRatio?.Value)
+                return InvokeResult<VideoComposition>.FromError("The selected template has a different orientation. Prepare a matching presenter deliverable.");
+
+            if (deliverable.Composition != null)
+            {
+                var composition = await _compositionManager.GetVideoCompositionAsync(deliverable.Composition.Id, org, user);
+                if (composition == null || composition.SourceEntity?.Id != request.EntityId ||
+                    composition.SourceDeliverableId != deliverable.Id || composition.SourceVideoAvatar?.Id != request.VideoAvatarId)
+                    return InvokeResult<VideoComposition>.FromError("The saved composition does not match this deliverable.");
+                var status = composition.Status?.Value;
+                if (status == VideoCompositionStatus.Preparing || status == VideoCompositionStatus.Queued ||
+                    status == VideoCompositionStatus.Assembling || status == VideoCompositionStatus.Uploading ||
+                    status == VideoCompositionStatus.ProcessingAtVimeo)
+                    return InvokeResult<VideoComposition>.FromError("Wait for the current assembly or publication to finish.");
+                var applyError = ApplyCapabilityTemplate(composition, template, scenes.Result, content);
+                if (applyError != null)
+                    return InvokeResult<VideoComposition>.FromError(applyError);
+                var saved = await _compositionManager.UpdateVideoCompositionAsync(composition, org, user);
+                if (!saved.Successful) return saved.ToInvokeResult<VideoComposition>();
+                deliverable.CompositionTemplate = composition.SourceCompositionTemplate;
+                deliverable.TemplateVersion = composition.SourceCompositionTemplateVersion;
+                deliverable.SourceContentSha256 = composition.SourceContentSha256;
+                var patch = await PatchVideoCompositionInfoInternalAsync(request.EntityType, source.Entity, source.Source.VideoCompositionInfo, org, user, cancellationToken);
+                if (!patch.Successful) return patch.ToInvokeResult<VideoComposition>();
+                return InvokeResult<VideoComposition>.Create(composition);
+            }
+
             var presenterMedia = await _mediaServicesManager.GetMediaResourceRecordAsync(presenter.FinalVideoMediaResource.Id, org, user);
             if (presenterMedia == null || presenterMedia.Status?.Value != MediaResourceStatus.Ready)
                 return InvokeResult<VideoComposition>.FromError("The completed presenter media is not ready.");
@@ -558,13 +604,14 @@ namespace LagoVista.MediaServices.Managers
             List<VideoCompositionBlock> scenes, VideoCompositionContent content)
         {
             if (composition?.SourceEntityType != "BusinessCapability" || template == null ||
-                !String.Equals(composition.SourceCompositionTemplate?.Id, template.Id, StringComparison.OrdinalIgnoreCase))
-                return "The selected template does not match this capability composition.";
+                String.IsNullOrWhiteSpace(composition.SourceCompositionTemplate?.Id))
+                return "Select a template for an existing capability composition.";
             if (composition.AspectRatio?.Value != template.AspectRatio?.Value)
                 return "The capability template aspect ratio changed. Prepare a compatible presenter deliverable.";
             var error = ValidateCapabilityContent(content);
             if (error != null) return error;
-            var originalHash = CalculateSourceContentSha256(content, template, composition.SourceVideoAvatar, composition.SourceCompositionTemplateVersion);
+            var previousTemplate = new VideoCompositionTemplate { Id = composition.SourceCompositionTemplate.Id };
+            var originalHash = CalculateSourceContentSha256(content, previousTemplate, composition.SourceVideoAvatar, composition.SourceCompositionTemplateVersion);
             if (!String.Equals(composition.SourceContentSha256, originalHash, StringComparison.OrdinalIgnoreCase))
                 return "The saved capability content changed or cannot be matched to its existing narration. Prepare a new deliverable before assembling.";
             var oldBlocks = composition.Blocks ?? new List<VideoCompositionBlock>();
