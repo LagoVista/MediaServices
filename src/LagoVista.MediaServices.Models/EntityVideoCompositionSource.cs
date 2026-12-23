@@ -107,6 +107,8 @@ namespace LagoVista.MediaServices.Models
 
         public List<string> BulletPoints { get; set; } = new List<string>();
 
+        public List<string> BulletIconKeys { get; set; } = new List<string>();
+
         public string NarrationScript { get; set; }
     }
 
