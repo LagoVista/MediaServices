@@ -437,9 +437,11 @@ namespace LagoVista.VideoAssembly
             if ((block.Labels?.Count ?? 0) > 0 || includeProductionStamp)
             {
                 progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.RenderingLabels, Message = $"Preparing labels for block '{block.Key}'." });
-                await File.WriteAllTextAsync(
-                    subtitlePath,
-                    _subtitleBuilder.Build(block, durationSeconds, request.OutputWidth > 0 ? request.OutputWidth : 1920, request.OutputHeight > 0 ? request.OutputHeight : 1080, assemblyStartedUtc, includeProductionStamp),
+                var width = request.OutputWidth > 0 ? request.OutputWidth : 1920;
+                var height = request.OutputHeight > 0 ? request.OutputHeight : 1080;
+                var widths = await MeasureLabelsAsync(block, subtitlePath, width, cancellationToken);
+                await File.WriteAllTextAsync(subtitlePath,
+                    _subtitleBuilder.BuildMeasured(block, durationSeconds, width, height, assemblyStartedUtc, includeProductionStamp, widths),
                     cancellationToken);
             }
 
@@ -526,6 +528,40 @@ namespace LagoVista.VideoAssembly
 
             File.Delete(workspace.OutputPath);
             File.Move(workspace.MixedOutputPath, workspace.OutputPath);
+        }
+
+        private async Task<Dictionary<VideoAssemblyTextLabel, int>> MeasureLabelsAsync(VideoAssemblyBlock block, string path, int frameWidth, CancellationToken cancellationToken)
+        {
+            var widths = new Dictionary<VideoAssemblyTextLabel, int>();
+            var labels = block.Labels?.Where(l => !String.IsNullOrWhiteSpace(l?.Text)).ToList();
+            if (labels == null || labels.Count == 0) return widths;
+
+            // A wide black strip per label lets libass measure overflow before the final frame clips it.
+            var width = frameWidth * 2;
+            var height = Math.Max(256, labels.Max(l => l.FontSize) * 4);
+            var probe = new VideoAssemblyBlock
+            {
+                Labels = labels.Select((l, i) => new VideoAssemblyTextLabel
+                {
+                    Text = l.Text, Bold = l.Bold, FontSize = l.FontSize, MaxWidth = l.MaxWidth,
+                    X = width / 2, Y = 4, Alignment = VideoAssemblyTextAlignment.Center,
+                    DelaySeconds = i, VisibleDurationSeconds = 1
+                }).ToList()
+            };
+            await File.WriteAllTextAsync(path, _subtitleBuilder.Build(probe, labels.Count, width, height), cancellationToken);
+            var fonts = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
+            var filter = $"subtitles=filename='{EscapeFilterPath(path)}'{fonts},bbox";
+            var args = $"-nostats -f lavfi -i color=black:s={width}x{height}:r=1:d={labels.Count} -vf \"{filter}\" -f null -";
+            var result = await _processRunner.RunAsync(_options.FfmpegPath, args, cancellationToken: cancellationToken);
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+                result.StandardError ?? String.Empty, @"Parsed_bbox[^\r\n]*? n:(\d+) [^\r\n]*? w:(\d+) "))
+            {
+                var index = Int32.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+                if (index < labels.Count) widths[labels[index]] = Int32.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+            }
+            if (widths.Count != labels.Count)
+                Console.Error.WriteLine($"Label measurement incomplete for block '{block.Key}' ({widths.Count}/{labels.Count}). Keeping configured size for unmeasured labels.");
+            return widths;
         }
 
         private string BuildNormalizeArguments(VideoAssemblySegment segment)

@@ -19,6 +19,24 @@ namespace LagoVista.VideoAssembly
             => Build(block, blockDurationSeconds, 1920, 1080, producedUtc, includeProductionStamp);
 
         public string Build(VideoAssemblyBlock block, double blockDurationSeconds, int frameWidth, int frameHeight, DateTime? producedUtc = null, bool includeProductionStamp = false)
+            => BuildMeasured(block, blockDurationSeconds, frameWidth, frameHeight, producedUtc, includeProductionStamp, null);
+
+        public static int FitFontSize(VideoAssemblyTextLabel label, int frameWidth, int measuredWidth)
+        {
+            var available = label.Alignment == VideoAssemblyTextAlignment.Center
+                ? 2 * Math.Min(label.X, frameWidth - label.X)
+                : label.Alignment == VideoAssemblyTextAlignment.Right ? label.X : frameWidth - label.X;
+            var limit = Math.Min(available, frameWidth * 0.9);
+            if (label.MaxWidth > 0) limit = Math.Min(limit, label.MaxWidth.Value);
+            if (measuredWidth <= limit || measuredWidth <= 0) return label.FontSize;
+            var minimum = (int)Math.Ceiling(label.FontSize * 0.6);
+            var fitted = (int)Math.Floor(label.FontSize * (limit - 2) / measuredWidth);
+            if (measuredWidth * (double)minimum > limit * label.FontSize)
+                Console.Error.WriteLine($"Video label at ({label.X},{label.Y}) may overflow at minimum font size {minimum}.");
+            return Math.Max(minimum, fitted);
+        }
+
+        internal string BuildMeasured(VideoAssemblyBlock block, double blockDurationSeconds, int frameWidth, int frameHeight, DateTime? producedUtc, bool includeProductionStamp, Dictionary<VideoAssemblyTextLabel, int> widths)
         {
             if (block == null) throw new ArgumentNullException(nameof(block));
 
@@ -54,7 +72,9 @@ namespace LagoVista.VideoAssembly
                 var fadeOutMilliseconds = (int)Math.Round(label.FadeOutSeconds * 1000);
                 var fade = fadeInMilliseconds > 0 || fadeOutMilliseconds > 0 ? $"\\fad({fadeInMilliseconds},{fadeOutMilliseconds})" : String.Empty;
                 var text = EscapeText(WrapText(label.Text, label.FontSize, label.MaxWidth));
-                var baseOverrides = $"\\an{alignment}\\pos({label.X},{label.Y})\\fn{EscapeOverride(_options.FontFamily)}\\b{weight}\\fs{label.FontSize}";
+                var size = widths != null && widths.TryGetValue(label, out var measured)
+                    ? FitFontSize(label, frameWidth, measured) : label.FontSize;
+                var baseOverrides = $"\\an{alignment}\\pos({label.X},{label.Y})\\fn{EscapeOverride(_options.FontFamily)}\\b{weight}\\fs{size}";
 
                 switch (label.Effect)
                 {

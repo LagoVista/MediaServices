@@ -24,6 +24,18 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public class VideoAssemblyPreflightTests
     {
+        [DataTestMethod]
+        [DataRow(1920, 2000, 86)]
+        [DataRow(1080, 1200, 80)]
+        [DataRow(1080, 400, 100)]
+        [DataRow(1920, 4000, 60)]
+        public void FitNameWithoutChangingTemplate(int width, int measured, int expected)
+        {
+            var label = new Renderer.VideoAssemblyTextLabel { X = width / 2, Alignment = Renderer.VideoAssemblyTextAlignment.Center, FontSize = 100 };
+            Assert.AreEqual(expected, LagoVista.VideoAssembly.AssSubtitleDocumentBuilder.FitFontSize(label, width, measured));
+            Assert.AreEqual(100, label.FontSize);
+        }
+
         private const string OrgId = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         private const string MediaId = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
         private const string TemplateId = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
