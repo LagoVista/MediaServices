@@ -413,6 +413,14 @@ namespace LagoVista.VideoAssembly
                 {
                     progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.InspectingMedia, Message = $"Inspecting block '{block.Key}'." });
                     inspection = await _inspectionService.InspectAsync(sourcePath, cancellationToken);
+                    if (block.Background != null && block.PresenterLayout?.TargetHeightRatio != null)
+                    {
+                        var layout = block.PresenterLayout;
+                        layout.FitToSource(inspection.Width, inspection.Height, request.OutputWidth, request.OutputHeight);
+                        progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId,
+                            Stage = VideoAssemblyStage.InspectingMedia,
+                            Message = $"Presenter fit {block.Key}: {inspection.Width}x{inspection.Height} on {request.OutputWidth}x{request.OutputHeight}, scale {layout.Scale:F4}, bottom aligned." });
+                    }
                     if (inspection.DurationSeconds <= 0) throw new InvalidOperationException($"Video block '{block.Key}' has no measurable duration.");
 
                     // A source video always plays once through its measured end. Block duration is for still images and source-less scenes.

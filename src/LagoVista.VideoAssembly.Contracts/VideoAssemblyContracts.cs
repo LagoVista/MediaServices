@@ -154,6 +154,16 @@ namespace LagoVista.VideoAssembly.Contracts
     public sealed class VideoAssemblyPresenterLayout
     {
         public double Scale { get; set; } = 1.0;
+        public double? TargetHeightRatio { get; set; }
+
+        public void FitToSource(int width, int height, int canvasWidth, int canvasHeight)
+        {
+            if (!TargetHeightRatio.HasValue) return;
+            if (width <= 0 || height <= 0)
+                throw new System.InvalidOperationException("Cannot fit presenter without measured video dimensions.");
+            Scale = System.Math.Min(1.0, TargetHeightRatio.Value * canvasHeight * width / height / canvasWidth);
+            PositionY = 1.0;
+        }
         public double PositionX { get; set; } = 0.5;
         public double PositionY { get; set; } = 0.5;
     }

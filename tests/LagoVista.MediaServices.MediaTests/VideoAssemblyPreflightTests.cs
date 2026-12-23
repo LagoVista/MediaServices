@@ -36,6 +36,23 @@ namespace LagoVista.MediaServices.MediaTests
             Assert.AreEqual(100, label.FontSize);
         }
 
+        [DataTestMethod]
+        [DataRow(1080, 1920, 600, 960, 0.80, 960)]
+        [DataRow(1920, 1080, 600, 960, 0.88, 594)]
+        [DataRow(1080, 1920, 960, 600, 0.80, 1080)]
+        public void FitFromMeasuredPresenterOverridesTemplate(int w, int h, int sw, int sh, double ratio, int pixels)
+        {
+            var layout = new Renderer.VideoAssemblyPresenterLayout { Scale = 0.70, PositionX = 0.4, PositionY = 0.78 };
+            layout.FitToSource(sw, sh, w, h);
+            Assert.AreEqual(0.70, layout.Scale);
+            Assert.AreEqual(0.78, layout.PositionY);
+            layout.TargetHeightRatio = ratio;
+            layout.FitToSource(sw, sh, w, h);
+            Assert.AreEqual((double)pixels, layout.Scale * w, 0.001);
+            Assert.AreEqual(0.4, layout.PositionX);
+            Assert.AreEqual(1.0, layout.PositionY);
+        }
+
         private const string OrgId = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         private const string MediaId = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
         private const string TemplateId = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";

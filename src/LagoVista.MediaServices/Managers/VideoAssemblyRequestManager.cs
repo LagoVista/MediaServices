@@ -185,9 +185,11 @@ namespace LagoVista.MediaServices.Managers
                     (presenter.BackgroundMediaResource?.Id != null || effectiveComposition.BackgroundMediaResource?.Id != null || backdrop?.Id != null))
                 {
                     var media = await _mediaServicesManager.GetMediaResourceRecordAsync(presenter.MediaResource.Id, org, user);
+                    presenter.BackgroundMediaResource ??= effectiveComposition.BackgroundMediaResource ?? backdrop;
+                    presenter.PresenterPositionY = 1.0;
+                    refreshedSlides = true;
                     if (media?.Width > 0 && media.Height > 0)
                     {
-                        presenter.BackgroundMediaResource ??= effectiveComposition.BackgroundMediaResource ?? backdrop;
                         TrexelPresenterLayout.FitCapabilityPresenter(presenter, media.Width.Value, media.Height.Value,
                             effectiveComposition.AspectRatio.Value == VideoProductionAspectRatio.Portrait9x16);
                         refreshedSlides = true;
@@ -1241,6 +1243,14 @@ namespace LagoVista.MediaServices.Managers
                         : new VideoAssemblyPresenterLayout
                         {
                             Scale = block.PresenterScale,
+                            TargetHeightRatio = composition.SourceEntityType == "BusinessCapability" &&
+                                block.Role == VideoCompositionBlockRole.Content && block.Type == VideoCompositionBlockType.Video
+                                ? composition.AspectRatio?.Value switch
+                                {
+                                    VideoProductionAspectRatio.Portrait9x16 => 0.80,
+                                    VideoProductionAspectRatio.Landscape16x9 => 0.88,
+                                    _ => (double?)null
+                                } : null,
                             PositionX = block.PresenterPositionX,
                             PositionY = block.PresenterPositionY
                         },
