@@ -24,6 +24,18 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public class VideoAssemblyPreflightTests
     {
+        [DataTestMethod]
+        [DataRow(1920, 2000, 86)]
+        [DataRow(1080, 1200, 80)]
+        [DataRow(1080, 400, 100)]
+        [DataRow(1920, 4000, 60)]
+        public void FitNameWithoutChangingTemplate(int width, int measured, int expected)
+        {
+            var label = new Renderer.VideoAssemblyTextLabel { X = width / 2, Alignment = Renderer.VideoAssemblyTextAlignment.Center, FontSize = 100 };
+            Assert.AreEqual(expected, LagoVista.VideoAssembly.AssSubtitleDocumentBuilder.FitFontSize(label, width, measured));
+            Assert.AreEqual(100, label.FontSize);
+        }
+
         private const string OrgId = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         private const string MediaId = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
         private const string TemplateId = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
@@ -135,6 +147,128 @@ namespace LagoVista.MediaServices.MediaTests
             block.Type = Renderer.VideoAssemblyBlockType.Video;
             var videoFilter = (string)filter.Invoke(null, new[] { segment });
             Assert.AreEqual(imageFilter, videoFilter);
+        }
+
+        [TestMethod]
+        public void NarrationKeepsAuthoredGainWithoutAveragingWithSilence()
+        {
+            var voice = ImageCompositeFilter(1920, 1080, 0.5, 0.5, audio: new Renderer.VideoAssemblyAudio
+            {
+                Source = new Renderer.VideoAssemblySource { DurationSeconds = 1 }, Loop = false, Volume = 0.75, FadeOutSeconds = 0.2
+            });
+            StringAssert.Contains(voice, "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,volume=0.75");
+            StringAssert.Contains(voice, "afade=t=out");
+            StringAssert.Contains(voice, "normalize=0[aout]");
+            var music = ImageCompositeFilter(1920, 1080, 0.5, 0.5, audio: new Renderer.VideoAssemblyAudio
+            {
+                Source = new Renderer.VideoAssemblySource(), Loop = false, Volume = 0.2
+            });
+            Assert.IsFalse(music.Contains("loudnorm"));
+            Assert.IsFalse(music.Contains("normalize=0"));
+            StringAssert.Contains(music, "volume=0.2");
+        }
+
+        private static string ImageCompositeFilter(int width, int height, double x, double y, bool presenter = false, Renderer.VideoAssemblyAudio audio = null)
+        {
+            var serviceType = typeof(LagoVista.VideoAssembly.FfmpegVideoAssemblyService);
+            var segmentType = serviceType.GetNestedType("VideoAssemblySegment", BindingFlags.NonPublic);
+            var segment = Activator.CreateInstance(segmentType, true);
+            var block = new Renderer.VideoAssemblyBlock
+            {
+                Type = Renderer.VideoAssemblyBlockType.Image,
+                Images = new List<Renderer.VideoAssemblyImageOverlay>
+                {
+                    new Renderer.VideoAssemblyImageOverlay { Scale = 0.8, PositionX = x, PositionY = y, Opacity = 1 }
+                },
+                BackgroundAudio = audio,
+                PresenterLayout = new Renderer.VideoAssemblyPresenterLayout { PositionX = x, PositionY = y }
+            };
+            segmentType.GetProperty("Block").SetValue(segment, block);
+            segmentType.GetProperty("FrameWidth").SetValue(segment, width);
+            segmentType.GetProperty("FrameHeight").SetValue(segment, height);
+            segmentType.GetProperty("DurationSeconds").SetValue(segment, 1.0);
+            // Filter construction has no I/O dependencies when no subtitle file is supplied.
+            var service = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(serviceType);
+            var method = serviceType.GetMethod("BuildCompositeFilter", BindingFlags.NonPublic | BindingFlags.Instance);
+            return (string)method.Invoke(service, new object[] { segment, 0, presenter ? (int?)3 : null, new int[] { 1 }, 2, audio == null ? (int?)null : 4 });
+        }
+
+        [TestMethod]
+        public void ImageOverlayUsesCanvasCenterWithoutChangingPresenterTravel()
+        {
+            var filter = ImageCompositeFilter(1920, 1080, 0.25, 0.3, true);
+            StringAssert.Contains(filter, "[background][presenter]overlay=x='(W-w)*0.25':y='(H-h)*0.3'");
+            StringAssert.Contains(filter, "[video0][image0]overlay=x='W*0.25-w/2':y='H*0.3-h/2':enable='between(t,0,1)'");
+            StringAssert.Contains(filter, "format=rgba,scale=1536:-2,colorchannelmixer=aa=1");
+        }
+
+        [DataTestMethod]
+        [DataRow(1920, 1080, 0.5, 0.3, 1536, 564)]
+        [DataRow(320, 180, 0.25, 0.7, 256, 94)]
+        [DataRow(320, 180, 0.5, 0.5, 256, 94)]
+        [DataRow(320, 180, 0.0, 0.0, 256, 94)]
+        [DataRow(320, 180, 1.0, 1.0, 256, 94)]
+        [DataRow(180, 320, 0.75, 0.3, 144, 52)]
+        [DataRow(180, 320, 0.5, 0.5, 144, 52)]
+        [DataRow(180, 320, 0.0, 1.0, 144, 52)]
+        [DataRow(180, 320, 1.0, 0.0, 144, 52)]
+        public async Task FfmpegImageOverlayMatchesPreviewCenter(int width, int height, double x, double y, int overlayWidth, int overlayHeight)
+        {
+            var filter = ImageCompositeFilter(width, height, x, y) + ";[aout]anullsink";
+            var start = new System.Diagnostics.ProcessStartInfo("ffmpeg")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            foreach (var argument in new[] {
+                "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "1",
+                "-f", "lavfi", "-i", $"color=black:s={width}x{height}:r=30:d=1",
+                "-f", "lavfi", "-i", "color=white:s=256x94:r=30:d=1",
+                "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                "-filter_complex", filter, "-map", "[vout]", "-frames:v", "1",
+                "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1" })
+                start.ArgumentList.Add(argument);
+
+            System.Diagnostics.Process process;
+            try { process = System.Diagnostics.Process.Start(start); }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                Assert.Inconclusive("FFmpeg is not installed on this test agent.");
+                return;
+            }
+            using (process)
+            using (var output = new System.IO.MemoryStream())
+            {
+                var stderr = process.StandardError.ReadToEndAsync();
+                await process.StandardOutput.BaseStream.CopyToAsync(output);
+                await process.WaitForExitAsync();
+                Assert.AreEqual(0, process.ExitCode, await stderr);
+                var pixels = output.ToArray();
+                Assert.AreEqual(width * height * 3, pixels.Length);
+
+                var left = width;
+                var top = height;
+                var right = -1;
+                var bottom = -1;
+                for (var row = 0; row < height; row++)
+                    for (var column = 0; column < width; column++)
+                        if (pixels[(row * width + column) * 3] > 128)
+                        {
+                            left = Math.Min(left, column);
+                            top = Math.Min(top, row);
+                            right = Math.Max(right, column);
+                            bottom = Math.Max(bottom, row);
+                        }
+
+                var expectedLeft = width * x - overlayWidth / 2.0;
+                var expectedTop = height * y - overlayHeight / 2.0;
+                Assert.AreEqual(Math.Max(0, expectedLeft), (double)left, 2.0, "left");
+                Assert.AreEqual(Math.Max(0, expectedTop), (double)top, 2.0, "top");
+                Assert.AreEqual(Math.Min(width, expectedLeft + overlayWidth) - 1, (double)right, 2.0, "right");
+                Assert.AreEqual(Math.Min(height, expectedTop + overlayHeight) - 1, (double)bottom, 2.0, "bottom");
+            }
         }
 
         [TestMethod]

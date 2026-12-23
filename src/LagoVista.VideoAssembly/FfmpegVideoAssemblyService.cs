@@ -437,9 +437,11 @@ namespace LagoVista.VideoAssembly
             if ((block.Labels?.Count ?? 0) > 0 || includeProductionStamp)
             {
                 progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.RenderingLabels, Message = $"Preparing labels for block '{block.Key}'." });
-                await File.WriteAllTextAsync(
-                    subtitlePath,
-                    _subtitleBuilder.Build(block, durationSeconds, request.OutputWidth > 0 ? request.OutputWidth : 1920, request.OutputHeight > 0 ? request.OutputHeight : 1080, assemblyStartedUtc, includeProductionStamp),
+                var width = request.OutputWidth > 0 ? request.OutputWidth : 1920;
+                var height = request.OutputHeight > 0 ? request.OutputHeight : 1080;
+                var widths = await MeasureLabelsAsync(block, subtitlePath, width, cancellationToken);
+                await File.WriteAllTextAsync(subtitlePath,
+                    _subtitleBuilder.BuildMeasured(block, durationSeconds, width, height, assemblyStartedUtc, includeProductionStamp, widths),
                     cancellationToken);
             }
 
@@ -526,6 +528,40 @@ namespace LagoVista.VideoAssembly
 
             File.Delete(workspace.OutputPath);
             File.Move(workspace.MixedOutputPath, workspace.OutputPath);
+        }
+
+        private async Task<Dictionary<VideoAssemblyTextLabel, int>> MeasureLabelsAsync(VideoAssemblyBlock block, string path, int frameWidth, CancellationToken cancellationToken)
+        {
+            var widths = new Dictionary<VideoAssemblyTextLabel, int>();
+            var labels = block.Labels?.Where(l => !String.IsNullOrWhiteSpace(l?.Text)).ToList();
+            if (labels == null || labels.Count == 0) return widths;
+
+            // A wide black strip per label lets libass measure overflow before the final frame clips it.
+            var width = frameWidth * 2;
+            var height = Math.Max(256, labels.Max(l => l.FontSize) * 4);
+            var probe = new VideoAssemblyBlock
+            {
+                Labels = labels.Select((l, i) => new VideoAssemblyTextLabel
+                {
+                    Text = l.Text, Bold = l.Bold, FontSize = l.FontSize, MaxWidth = l.MaxWidth,
+                    X = width / 2, Y = 4, Alignment = VideoAssemblyTextAlignment.Center,
+                    DelaySeconds = i, VisibleDurationSeconds = 1
+                }).ToList()
+            };
+            await File.WriteAllTextAsync(path, _subtitleBuilder.Build(probe, labels.Count, width, height), cancellationToken);
+            var fonts = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
+            var filter = $"subtitles=filename='{EscapeFilterPath(path)}'{fonts},bbox";
+            var args = $"-nostats -f lavfi -i color=black:s={width}x{height}:r=1:d={labels.Count} -vf \"{filter}\" -f null -";
+            var result = await _processRunner.RunAsync(_options.FfmpegPath, args, cancellationToken: cancellationToken);
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+                result.StandardError ?? String.Empty, @"Parsed_bbox[^\r\n]*? n:(\d+) [^\r\n]*? w:(\d+) "))
+            {
+                var index = Int32.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+                if (index < labels.Count) widths[labels[index]] = Int32.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+            }
+            if (widths.Count != labels.Count)
+                Console.Error.WriteLine($"Label measurement incomplete for block '{block.Key}' ({widths.Count}/{labels.Count}). Keeping configured size for unmeasured labels.");
+            return widths;
         }
 
         private string BuildNormalizeArguments(VideoAssemblySegment segment)
@@ -653,7 +689,7 @@ namespace LagoVista.VideoAssembly
 
                 filters.Add($"[{imageInputs[imageIndex]}:v]{String.Join(",", imageFilters)}[image{imageIndex}]");
                 var nextVideo = $"video{imageIndex + 1}";
-                filters.Add($"[{currentVideo}][image{imageIndex}]overlay=x='(W-w)*{FormatSeconds(image.PositionX)}':y='(H-h)*{FormatSeconds(image.PositionY)}':enable='between(t,{FormatSeconds(image.DelaySeconds)},{FormatSeconds(image.DelaySeconds + visibleDuration)})':format=auto[{nextVideo}]");
+                filters.Add($"[{currentVideo}][image{imageIndex}]overlay=x='W*{FormatSeconds(image.PositionX)}-w/2':y='H*{FormatSeconds(image.PositionY)}-h/2':enable='between(t,{FormatSeconds(image.DelaySeconds)},{FormatSeconds(image.DelaySeconds + visibleDuration)})':format=auto[{nextVideo}]");
                 currentVideo = nextVideo;
             }
 
@@ -677,9 +713,12 @@ namespace LagoVista.VideoAssembly
             if (backgroundAudioInput.HasValue)
             {
                 var audio = segment.Block.BackgroundAudio;
+                // ResolveNarrationAudioSourceAsync supplies source duration only for Image + Audio.
+                var narration = segment.Block.Type == VideoAssemblyBlockType.Image &&
+                    !audio.Loop && audio.Source?.DurationSeconds > 0;
                 var backgroundFilters = new List<string>
                 {
-                    "aresample=48000",
+                    narration ? SpeechFilter : "aresample=48000",
                     $"volume={FormatSeconds(audio.Volume)}",
                     $"atrim=0:{FormatSeconds(segment.DurationSeconds)}"
                 };
@@ -692,7 +731,10 @@ namespace LagoVista.VideoAssembly
                 }
 
                 filters.Add($"[{backgroundAudioInput.Value}:a]{String.Join(",", backgroundFilters)}[backgrounda]");
-                filters.Add("[primarya][backgrounda]amix=inputs=2:duration=first:dropout_transition=0[aout]");
+                // The primary track for a narrated still is silent. Averaging would halve the voice.
+                filters.Add(narration
+                    ? "[primarya][backgrounda]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]"
+                    : "[primarya][backgrounda]amix=inputs=2:duration=first:dropout_transition=0[aout]");
             }
             else
             {
@@ -729,9 +771,15 @@ namespace LagoVista.VideoAssembly
             return $"scale={segment.FrameWidth}:{segment.FrameHeight}:force_original_aspect_ratio=increase,crop={segment.FrameWidth}:{segment.FrameHeight},setsar=1,fps=30,format=yuv420p";
         }
 
+        private const string SpeechFilter = "aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000";
+
         private static string BuildAudioFilter(VideoAssemblySegment segment)
         {
-            var filters = new List<string> { "aresample=48000" };
+            var filters = new List<string>
+            {
+                segment.Block.Type == VideoAssemblyBlockType.Video && segment.Inspection?.HasAudio == true
+                    ? SpeechFilter : "aresample=48000"
+            };
             if (segment.Block.FadeInSeconds > 0) filters.Add($"afade=t=in:st=0:d={FormatSeconds(Math.Min(segment.Block.FadeInSeconds, segment.DurationSeconds))}");
 
             if (segment.Block.FadeOutSeconds > 0)
