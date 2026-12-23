@@ -55,6 +55,7 @@ namespace LagoVista.VideoAssembly
             document.AppendLine("[Events]");
             document.AppendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text");
 
+            if (!AppendCapabilityCards(document, block, blockDurationSeconds, frameWidth, frameHeight))
             foreach (var label in block.Labels ?? new List<VideoAssemblyTextLabel>())
             {
                 if (String.IsNullOrWhiteSpace(label?.Text)) continue;
@@ -117,6 +118,97 @@ namespace LagoVista.VideoAssembly
             }
 
             return document.ToString();
+        }
+
+        private static bool AppendCapabilityCards(StringBuilder document, VideoAssemblyBlock block, double duration, int w, int h)
+        {
+            if (block.Key?.StartsWith("capability-slide-", StringComparison.Ordinal) != true || block.Labels == null) return false;
+            var points = new List<string>();
+            string title = null;
+            foreach (var label in block.Labels)
+            {
+                var value = label?.Text?.TrimStart();
+                if (String.IsNullOrWhiteSpace(value)) continue;
+                if (value.StartsWith("•", StringComparison.Ordinal))
+                {
+                    var point = value.Substring(1).Trim();
+                    if (point.Length > 0) points.Add(point);
+                }
+                else if (title == null && points.Count == 0) title = value.Trim();
+                else return false;
+            }
+            if (points.Count == 0) return false;
+
+            // All coordinates use the output's ASS PlayRes. Keep the bottom clear for controls.
+            bool portrait = h > w;
+            int unit = Math.Min(w, h);
+            int left = w * (portrait ? 5 : 10) / 100;
+            int top = h * (portrait ? 10 : 6) / 100;
+            int pad = unit / 20;
+            int x = left + pad;
+            int width = w - 2 * x;
+            int bottom = h * 85 / 100;
+            int first = title == null ? top + pad : h * (portrait ? 30 : 32) / 100;
+            int pitch = (bottom - pad - first) / points.Count;
+            int gap = Math.Min(unit / 55, pitch / 6);
+            int row = pitch - gap;
+            int tick = Math.Min(unit / 16, row / 2);
+            const string gold = "42CAFF";
+
+            void Draw(int layer, double start, double end, int px, int py, string tags, string content)
+            {
+                int ms = (int)Math.Min(260, (end - start) * 400);
+                string position = start == 0 || ms == 0
+                    ? $@"\pos({px},{py})"
+                    : $@"\move({px},{py + unit / 55},{px},{py},0,{ms})\fad({ms},0)";
+                document.AppendLine($"Dialogue: {layer},{FormatTime(start)},{FormatTime(end)},Default,,0,0,0,,{{{position}{tags}}}{content}");
+            }
+
+            void Box(int layer, double start, double end, int px, int py, int dx, int dy, int radius, string color, string alpha)
+            {
+                // A rounded path keeps the fill and its translucent corners at the same opacity.
+                int r = radius;
+                string path = $"m {r} 0 l {dx-r} 0 b {dx} 0 {dx} 0 {dx} {r} l {dx} {dy-r} b {dx} {dy} {dx} {dy} {dx-r} {dy} " +
+                    $"l {r} {dy} b 0 {dy} 0 {dy} 0 {dy-r} l 0 {r} b 0 0 0 0 {r} 0";
+                Draw(layer, start, end, px, py, $@"\an7\p1\c&H{color}&\1a&H{alpha}&", path);
+            }
+
+            void Caption(string value, double start, int px, int cy, int maxWidth, int maxHeight, int size)
+            {
+                string wrapped;
+                while (true)
+                {
+                    wrapped = WrapText(value, size, maxWidth);
+                    int lines = wrapped.Split('\n').Length;
+                    int longest = 0;
+                    foreach (var line in wrapped.Split('\n')) longest = Math.Max(longest, line.Length);
+                    if (size <= 1 || (lines * size <= maxHeight && longest * size * 0.56 <= maxWidth)) break;
+                    size -= Math.Min(2, size - 1);
+                }
+                Draw(4, start, duration, px, cy, $@"\an4\b700\fs{size}\c&HFFFFFF&", EscapeText(wrapped));
+            }
+
+            Box(0, 0, duration, left, top, w - 2 * left, bottom - top, unit / 25, "361B08", "15");
+            if (title != null)
+            {
+                int area = first - top - 2 * pad;
+                Caption(title, 0, x, top + pad * 2 / 3 + area / 2, width, area, unit / 12);
+                Box(1, 0, duration, x, first - pad * 2 / 3, unit / 5, unit / 110, unit / 240, gold, "00");
+            }
+            for (int i = 0; i < points.Count; i++)
+            {
+                double start = duration * i / points.Count;
+                double next = duration * (i + 1) / points.Count;
+                int y = first + i * pitch;
+                int edge = Math.Max(2, unit / 240);
+                Box(1, start, next, x-edge, y-edge, width+2*edge, row+2*edge, gap+edge, "FFBD24", "00");
+                Box(2, start, duration, x, y, width, row, gap, "58341A", "00");
+                int tx = x + pad + tick;
+                Draw(3, start, duration, x + pad / 2, y + row / 2,
+                    $@"\an4\p1\c&H{gold}&", $"m 0 {tick/2} l {tick/8} {tick*3/8} {tick*3/8} {tick*5/8} {tick*7/8} {tick/8} {tick} {tick/4} {tick*3/8} {tick*7/8}");
+                Caption(points[i], start, tx, y + row / 2, w-x-tx-pad/2, row * 4 / 5, unit / 16);
+            }
+            return true;
         }
 
         private static int ResolveAlignment(VideoAssemblyTextAlignment alignment)

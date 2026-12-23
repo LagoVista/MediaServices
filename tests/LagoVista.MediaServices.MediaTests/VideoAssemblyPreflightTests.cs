@@ -25,6 +25,34 @@ namespace LagoVista.MediaServices.MediaTests
     public class VideoAssemblyPreflightTests
     {
         [DataTestMethod]
+        [DataRow(1920, 1080)]
+        [DataRow(1080, 1920)]
+        public void CapabilityCardsFollowNarration(int width, int height)
+        {
+            var block = new Renderer.VideoAssemblyBlock {
+                Key = "capability-slide-1", Labels = new List<Renderer.VideoAssemblyTextLabel>()
+            };
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            string Render() => builder.Build(block, 12, width, height);
+            block.Labels.Add(new Renderer.VideoAssemblyTextLabel { Text = "The Delivery Basis", FontSize = 60 });
+            Assert.IsFalse(Render().Contains(@"\p1"));
+            block.Labels.Add(new Renderer.VideoAssemblyTextLabel { Text = "• Approved" });
+            StringAssert.Contains(Render(), "Dialogue: 1,0:00:00.00,0:00:12.00");
+            block.Labels.Add(new Renderer.VideoAssemblyTextLabel { Text = "• " });
+            block.Labels.Add(new Renderer.VideoAssemblyTextLabel { Text = "• Defined acceptance criteria for the engineering change request" });
+            block.Labels.Add(new Renderer.VideoAssemblyTextLabel { Text = "• Assigned" });
+            var doc = Render();
+            StringAssert.Contains(doc, "Dialogue: 1,0:00:00.00,0:00:04.00");
+            StringAssert.Contains(doc, "Dialogue: 1,0:00:04.00,0:00:08.00");
+            StringAssert.Contains(doc, "Dialogue: 4,0:00:08.00,0:00:12.00");
+            StringAssert.Contains(doc, @"\move(");
+            StringAssert.Contains(doc, @"\N");
+            Assert.IsFalse(doc.Contains("•"));
+            block.Key = "intro";
+            StringAssert.Contains(Render(), "• Approved");
+        }
+
+        [DataTestMethod]
         [DataRow(1920, 2000, 86)]
         [DataRow(1080, 1200, 80)]
         [DataRow(1080, 400, 100)]
