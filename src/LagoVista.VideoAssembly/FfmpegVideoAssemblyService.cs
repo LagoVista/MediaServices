@@ -653,7 +653,7 @@ namespace LagoVista.VideoAssembly
 
                 filters.Add($"[{imageInputs[imageIndex]}:v]{String.Join(",", imageFilters)}[image{imageIndex}]");
                 var nextVideo = $"video{imageIndex + 1}";
-                filters.Add($"[{currentVideo}][image{imageIndex}]overlay=x='(W-w)*{FormatSeconds(image.PositionX)}':y='(H-h)*{FormatSeconds(image.PositionY)}':enable='between(t,{FormatSeconds(image.DelaySeconds)},{FormatSeconds(image.DelaySeconds + visibleDuration)})':format=auto[{nextVideo}]");
+                filters.Add($"[{currentVideo}][image{imageIndex}]overlay=x='W*{FormatSeconds(image.PositionX)}-w/2':y='H*{FormatSeconds(image.PositionY)}-h/2':enable='between(t,{FormatSeconds(image.DelaySeconds)},{FormatSeconds(image.DelaySeconds + visibleDuration)})':format=auto[{nextVideo}]");
                 currentVideo = nextVideo;
             }
 
