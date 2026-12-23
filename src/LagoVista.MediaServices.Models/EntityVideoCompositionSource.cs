@@ -58,6 +58,9 @@ namespace LagoVista.MediaServices.Models
         public int NarratedSlides { get; set; }
         public string NarrationError { get; set; }
 
+        public string ReusedPresenterDeliverableId { get; set; }
+        public UtcTimestamp? PresenterLinkedUtc { get; set; }
+
         public EntityVideoCompositionDeliverable()
         {
             Id = Guid.NewGuid().ToId();
@@ -222,6 +225,7 @@ namespace LagoVista.MediaServices.Models
 
         // Bind a completed landscape presenter instead of submitting a new render.
         public bool ReuseLandscapePresenter { get; set; }
+        public string ReusedPresenterDeliverableId { get; set; }
 
         public string EntityType { get; set; }
 

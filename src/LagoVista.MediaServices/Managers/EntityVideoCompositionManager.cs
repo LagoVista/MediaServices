@@ -316,9 +316,31 @@ namespace LagoVista.MediaServices.Managers
                 NotificationRunId = request.RunId
             };
             production.Settings.AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(ratio.Value);
-            var addResult = await _videoProductionManager.AddVideoProductionAsync(production, org, user);
-            if (!addResult.Successful)
-                return addResult.ToInvokeResult<EntityVideoProductionWorkspace>();
+            var reuse = request.ReuseLandscapePresenter || !String.IsNullOrWhiteSpace(request.ReusedPresenterDeliverableId);
+            if (reuse)
+            {
+                var original = info.Deliverables.FirstOrDefault(d => d.Id == request.ReusedPresenterDeliverableId);
+                if (ratio.Value != VideoProductionAspectRatio.Portrait9x16 || String.IsNullOrWhiteSpace(original?.VideoProduction?.Id) ||
+                    original.VideoAvatar?.Id != request.VideoAvatarId || !String.IsNullOrEmpty(original.ReusedPresenterDeliverableId))
+                    return InvokeResult<EntityVideoProductionWorkspace>.FromError("Select a landscape presenter from this capability for a new portrait video.");
+
+                production = await _videoProductionManager.GetVideoProductionAsync(original.VideoProduction.Id, org, user);
+                if (production == null || production.OwnerOrganization?.Id != org.Id || production.TargetEntityId != request.EntityId ||
+                    production.SourceDeliverableId != original.Id || production.Settings?.AspectRatio?.Value != VideoProductionAspectRatio.Landscape16x9 ||
+                    production.VideoAvatar?.Id != request.VideoAvatarId || production.VideoAvatarLookId != look.Id ||
+                    production.VoiceId != voice.VoiceId || production.Script != content.Script ||
+                    !String.Equals(production.Locale, locale, StringComparison.OrdinalIgnoreCase))
+                    return InvokeResult<EntityVideoProductionWorkspace>.FromError("The landscape presenter must match the saved introduction, avatar, look, voice and locale.");
+                if ((production.Status?.Value != VideoProductionStatus.ProviderVideoReady && production.Status?.Value != VideoProductionStatus.Completed) ||
+                    String.IsNullOrWhiteSpace(production.FinalVideoMediaResource?.Id))
+                    return InvokeResult<EntityVideoProductionWorkspace>.FromError("Wait for the landscape presenter to finish importing.");
+            }
+            else
+            {
+                var addResult = await _videoProductionManager.AddVideoProductionAsync(production, org, user);
+                if (!addResult.Successful)
+                    return addResult.ToInvokeResult<EntityVideoProductionWorkspace>();
+            }
 
             info.Deliverables.Add(new EntityVideoCompositionDeliverable
             {
@@ -330,6 +352,8 @@ namespace LagoVista.MediaServices.Managers
                 TemplateVersion = template?.Version ?? 0,
                 VideoAvatar = avatar.ToEntityHeader(),
                 VideoAvatarLookId = look.Id,
+                ReusedPresenterDeliverableId = reuse ? request.ReusedPresenterDeliverableId : null,
+                PresenterLinkedUtc = UtcTimestamp.Now,
                 VideoProduction = production.ToEntityHeader(),
                 ActiveRunId = request.RunId,
                 SourceEntityProperty = "VideoPresentation",
@@ -339,15 +363,18 @@ namespace LagoVista.MediaServices.Managers
             if (!patch.Successful)
                 return patch.ToInvokeResult<EntityVideoProductionWorkspace>();
 
-            var submitted = await _videoProductionManager.SubmitVideoProductionAsync(production.Id, org, user, generateAudioIfNeeded: true);
-            if (!submitted.Successful)
-                return submitted.ToInvokeResult<EntityVideoProductionWorkspace>();
+            if (!reuse)
+            {
+                var submitted = await _videoProductionManager.SubmitVideoProductionAsync(production.Id, org, user, generateAudioIfNeeded: true);
+                if (!submitted.Successful)
+                    return submitted.ToInvokeResult<EntityVideoProductionWorkspace>();
+            }
 
             return InvokeResult<EntityVideoProductionWorkspace>.Create(new EntityVideoProductionWorkspace
             {
                 EntityType = request.EntityType, EntityId = request.EntityId, RunId = request.RunId,
-                DeliverableKey = request.DeliverableKey, Stage = EntityVideoProductionStage.Submitted,
-                Message = "Capability presenter submitted. Refresh status before creating the composition.",
+                DeliverableKey = request.DeliverableKey, Stage = reuse ? EntityVideoProductionStage.ProductionReady : EntityVideoProductionStage.Submitted,
+                Message = reuse ? "Landscape presenter linked to portrait video." : "Capability presenter submitted. Refresh status before creating the composition.",
                 VideoProduction = production.ToEntityHeader()
             });
         }
@@ -461,7 +488,7 @@ namespace LagoVista.MediaServices.Managers
                 String.IsNullOrWhiteSpace(presenter.FinalVideoMediaResource?.Id))
                 return InvokeResult<VideoComposition>.FromError("Refresh status and wait for the capability presenter video to finish importing.");
             if (!String.Equals(presenter.Script, content.Script, StringComparison.Ordinal) ||
-                presenter.TargetEntityId != request.EntityId || presenter.SourceDeliverableId != deliverable.Id)
+                presenter.TargetEntityId != request.EntityId || presenter.SourceDeliverableId != (deliverable.ReusedPresenterDeliverableId ?? deliverable.Id))
                 return InvokeResult<VideoComposition>.FromError("The saved capability introduction changed. Prepare a new presenter deliverable.");
 
             var trexel = await GetSourceAsync("VirtualTeamMember", request.TrexelId, org, user, cancellationToken);
@@ -477,7 +504,13 @@ namespace LagoVista.MediaServices.Managers
             var scenes = await ResolveCapabilityScenesAsync(template, org, user);
             if (!scenes.Successful)
                 return scenes.ToInvokeResult<VideoComposition>();
-            if (presenter.Settings?.AspectRatio?.Value != template.AspectRatio?.Value)
+            var reused = deliverable.ReusedPresenterDeliverableId != null;
+            if (reused && !source.Source.VideoCompositionInfo.Deliverables.Any(d => d.Id == presenter.SourceDeliverableId &&
+                d.VideoProduction?.Id == deliverable.VideoProduction.Id && d.VideoAvatar?.Id == request.VideoAvatarId))
+                return InvokeResult<VideoComposition>.FromError("The linked landscape presenter is no longer available.");
+            if (reused ? (presenter.Settings?.AspectRatio?.Value != VideoProductionAspectRatio.Landscape16x9 ||
+                          template.AspectRatio?.Value != VideoProductionAspectRatio.Portrait9x16)
+                       : presenter.Settings?.AspectRatio?.Value != template.AspectRatio?.Value)
                 return InvokeResult<VideoComposition>.FromError("The selected template has a different orientation. Prepare a matching presenter deliverable.");
 
             if (deliverable.Composition != null)
