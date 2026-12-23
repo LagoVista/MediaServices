@@ -11,6 +11,17 @@ namespace LagoVista.MediaServices.MediaTests
     public sealed class EntityVideoCompositionDeliverableTests
     {
         [TestMethod]
+        public void TemplateFreePresenterCanStartOrResumeNarration()
+        {
+            var content = new VideoCompositionContent { Title = "Capability", Script = "Introduction" };
+            var item = new EntityVideoCompositionDeliverable { TemplateVersion = 0, VideoAvatar = EntityHeader.Create("avatar", "Presenter") };
+            var hash = EntityVideoCompositionManager.CalculateSourceContentSha256(content, null, item.VideoAvatar);
+            Assert.AreEqual(hash, EntityVideoCompositionManager.CalculatePreparedContentHash(content, item));
+            content.Script = "Changed introduction";
+            Assert.AreNotEqual(hash, EntityVideoCompositionManager.CalculatePreparedContentHash(content, item));
+        }
+
+        [TestMethod]
         public void StoredPresenterKeepsItsDeliverableIdAcrossSourceReads()
         {
             const string json = @"{""Deliverables"":[{""_id"":""abc123"",""VideoProduction"":{""Id"":""presenter""},""Composition"":null},{""Id"":""other""}]}";

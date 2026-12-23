@@ -478,8 +478,7 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<VideoComposition>.FromError("The selected avatar or locale changed. Prepare a new independent presenter deliverable.");
             if (String.IsNullOrWhiteSpace(request.CompositionTemplateId))
                 return InvokeResult<VideoComposition>.FromError("Explicitly select a composition template.");
-            var priorTemplate = new VideoCompositionTemplate { Id = deliverable.CompositionTemplate?.Id };
-            var priorHash = CalculateSourceContentSha256(content, priorTemplate, deliverable.VideoAvatar, deliverable.TemplateVersion);
+            var priorHash = CalculatePreparedContentHash(content, deliverable);
             if (deliverable.Composition == null && !String.Equals(priorHash, deliverable.SourceContentSha256, StringComparison.OrdinalIgnoreCase))
                 return InvokeResult<VideoComposition>.FromError("Saved capability content changed. Prepare a new independent presenter deliverable.");
 
@@ -550,9 +549,19 @@ namespace LagoVista.MediaServices.Managers
             for (var index = 0; index < content.Slides.Count; index++)
                 scripts.Add((content.Slides[index].NarrationScript, $"VideoPresentation[{index}].NarrationScript"));
 
+            var audioSources = new HashSet<string> { deliverable.Id };
+            if (template.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16)
+            {
+                foreach (var other in source.Source.VideoCompositionInfo.Deliverables)
+                    if (!String.IsNullOrWhiteSpace(other.Id) && other.VideoAvatar?.Id == avatar.Id &&
+                        (other.Id == deliverable.ReusedPresenterDeliverableId || other.Key?.StartsWith("capability-landscape-", StringComparison.Ordinal) == true))
+                        audioSources.Add(other.Id);
+            }
             var previous = _productions == null ? new List<VideoProduction>() :
                 (await _productions.GetFullVideoProductionsForTargetAsync(request.EntityType, request.EntityId, org.Id))
-                .Where(p => p.OwnerOrganization?.Id == org.Id && p.SourceDeliverableId == request.DeliverableId).ToList();
+                .Where(p => p.OwnerOrganization?.Id == org.Id && audioSources.Contains(p.SourceDeliverableId))
+                .OrderByDescending(p => p.SourceDeliverableId == deliverable.Id)
+                .ThenByDescending(p => p.SourceDeliverableId == deliverable.ReusedPresenterDeliverableId).ToList();
             var audioResources = new List<EntityHeader>();
             foreach (var item in scripts)
             {
@@ -1117,6 +1126,13 @@ namespace LagoVista.MediaServices.Managers
             }
 
             return JsonConvert.DeserializeObject<List<VideoCompositionBlock>>(JsonConvert.SerializeObject(blocks)) ?? new List<VideoCompositionBlock>();
+        }
+
+        public static string CalculatePreparedContentHash(VideoCompositionContent content, EntityVideoCompositionDeliverable deliverable)
+        {
+            var id = deliverable.CompositionTemplate?.Id;
+            var prior = String.IsNullOrWhiteSpace(id) ? null : new VideoCompositionTemplate { Id = id };
+            return CalculateSourceContentSha256(content, prior, deliverable.VideoAvatar, deliverable.TemplateVersion);
         }
 
         public static string CalculateSourceContentSha256(VideoCompositionContent content, VideoCompositionTemplate template, EntityHeader videoAvatar, int? templateVersion = null)
