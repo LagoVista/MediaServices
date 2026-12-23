@@ -27,6 +27,59 @@ namespace LagoVista.MediaServices.MediaTests
         [DataTestMethod]
         [DataRow(1920, 1080)]
         [DataRow(1080, 1920)]
+        public async Task FfmpegRevealsCapabilityChecks(int width, int height)
+        {
+            var block = new Renderer.VideoAssemblyBlock {
+                Key = "capability-slide-2",
+                Labels = new[] { "The Delivery Basis", "• Approved, bounded scope", "• Defined acceptance criteria", "• Assigned delivery owner" }
+                    .Select(t => new Renderer.VideoAssemblyTextLabel { Text = t }).ToList()
+            };
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            var path = System.IO.Path.GetTempFileName();
+            try
+            {
+                await System.IO.File.WriteAllTextAsync(path, builder.Build(block, 12, width, height));
+                var start = new System.Diagnostics.ProcessStartInfo("ffmpeg") {
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(path),
+                    UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                foreach (var arg in new[] { "-loglevel", "error", "-f", "lavfi", "-i", $"color=white:s={width}x{height}:r=1:d=12",
+                    "-vf", $"ass={System.IO.Path.GetFileName(path)},select='eq(mod(n,4),1)'", "-vsync", "0",
+                    "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1" }) start.ArgumentList.Add(arg);
+                using var process = System.Diagnostics.Process.Start(start);
+                using var output = new System.IO.MemoryStream();
+                var stderr = process.StandardError.ReadToEndAsync();
+                await process.StandardOutput.BaseStream.CopyToAsync(output);
+                await process.WaitForExitAsync();
+                Assert.AreEqual(0, process.ExitCode, await stderr);
+                var pixels = output.GetBuffer();
+                int stride = width * height * 3;
+                Assert.AreEqual(3L * stride, output.Length);
+                // At 1, 5 and 9 seconds count distinct gold checkmarks below the heading.
+                for (int frame = 0; frame < 3; frame++)
+                {
+                    int checks = 0, last = -10;
+                    for (int y = height / 3; y < height * 85 / 100; y++)
+                    {
+                        for (int x = 0; x < width / 3; x++)
+                        {
+                            int p = frame * stride + (y * width + x) * 3;
+                            if (pixels[p] < 215 || pixels[p+1] < 155 || pixels[p+2] > 115) continue;
+                            if (y - last > 5) checks++;
+                            last = y;
+                            break;
+                        }
+                    }
+                    Assert.AreEqual(frame + 1, checks, $"Frame {frame}");
+                }
+            }
+            catch (System.ComponentModel.Win32Exception) { Assert.Inconclusive("FFmpeg unavailable on test agent."); }
+            finally { System.IO.File.Delete(path); }
+        }
+
+        [DataTestMethod]
+        [DataRow(1920, 1080)]
+        [DataRow(1080, 1920)]
         public void CapabilityCardsFollowNarration(int width, int height)
         {
             var block = new Renderer.VideoAssemblyBlock {
