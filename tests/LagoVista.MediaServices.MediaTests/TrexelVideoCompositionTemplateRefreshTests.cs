@@ -12,6 +12,21 @@ namespace LagoVista.MediaServices.MediaTests
     public class TrexelVideoCompositionTemplateRefreshTests
     {
         [TestMethod]
+        public void CapabilityPresenterFitsEachCanvasWithoutMovingItsHorizontalAnchor()
+        {
+            var block = new VideoCompositionBlock { PresenterScale = 1.2, PresenterPositionX = 0.68, PresenterPositionY = 0.5 };
+            TrexelPresenterLayout.FitCapabilityPresenter(block, 640, 1080, false);
+            Assert.AreEqual(0.88 * 1080, block.PresenterScale * 1920 * 1080 / 640, 0.001);
+            Assert.AreEqual(1.0, block.PresenterPositionY, 0.001);
+            TrexelPresenterLayout.FitCapabilityPresenter(block, 640, 1080, true);
+            Assert.AreEqual(0.80 * 1920, block.PresenterScale * 1080 * 1080 / 640, 0.001);
+            Assert.AreEqual(0.68, block.PresenterPositionX, 0.001);
+            Assert.AreEqual(1.0, block.PresenterPositionY, 0.001);
+            TrexelPresenterLayout.FitCapabilityPresenter(block, 1104, 1070, true);
+            Assert.AreEqual(1.0, block.PresenterScale, 0.001);
+        }
+
+        [TestMethod]
         public void RefreshReusesPresenterMediaAndUpdatesMasterLabels()
         {
             var composition = MakeComposition();

@@ -5,13 +5,22 @@ namespace LagoVista.MediaServices.Managers
 {
     /// <summary>
     /// Consistent default framing for a cropped, transparent Trexel presenter.
-    /// PresenterScale is a fraction of the 1920px composition canvas width.
+    /// PresenterScale is a fraction of the output canvas width.
     /// </summary>
     public static class TrexelPresenterLayout
     {
         public const double CompositionCanvasWidth = 1920.0;
         public const double CompositionCanvasHeight = 1080.0;
         public const double PresenterHeightRatio = 0.80;
+
+        public static void FitCapabilityPresenter(VideoCompositionBlock block, int sourceWidth, int sourceHeight, bool portrait)
+        {
+            var canvasWidth = portrait ? CompositionCanvasHeight : CompositionCanvasWidth;
+            var canvasHeight = portrait ? CompositionCanvasWidth : CompositionCanvasHeight;
+            var targetHeight = canvasHeight * (portrait ? PresenterHeightRatio : 0.88);
+            block.PresenterScale = Math.Min(1.0, targetHeight * sourceWidth / sourceHeight / canvasWidth);
+            block.PresenterPositionY = 1.0;
+        }
 
         public static void Apply(VideoCompositionBlock contentBlock, int sourceWidth, int sourceHeight)
         {
