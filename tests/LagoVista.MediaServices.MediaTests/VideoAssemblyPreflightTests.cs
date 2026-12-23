@@ -80,6 +80,34 @@ namespace LagoVista.MediaServices.MediaTests
         [DataTestMethod]
         [DataRow(1920, 1080)]
         [DataRow(1080, 1920)]
+        public void CapabilityIconsFollowBullets(int width, int height)
+        {
+            var slide = new VideoCompositionBlock();
+            EntityVideoCompositionManager.LayoutCapabilityBullets(slide, width > height ?
+                VideoProductionAspectRatio.Landscape16x9 : VideoProductionAspectRatio.Portrait9x16,
+                new[] { " ", "Approve", "Deliver", "Record" }, "Delivery", new[] { "clock", "shield-check", "package" });
+            var labels = slide.CompositionLabels;
+            Assert.AreEqual("shield-check", labels[1].BulletIconKey);
+            Assert.AreEqual("package", labels[2].BulletIconKey);
+            Assert.IsNull(labels[3].BulletIconKey);
+            var block = new Renderer.VideoAssemblyBlock {
+                Key = "capability-slide-2",
+                Labels = labels.Select(l => new Renderer.VideoAssemblyTextLabel { Text = l.Text, BulletIconKey = l.BulletIconKey }).ToList()
+            };
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            string Render() => builder.Build(block, 12, width, height);
+            var doc = Render();
+            StringAssert.Contains(doc, "m 12 2 l 21 6");
+            StringAssert.Contains(doc, "m 2 7 l 12 2");
+            block.Labels[3].BulletIconKey = "unsupported";
+            Assert.AreEqual(doc, Render());
+            block.Labels[3].BulletIconKey = "check";
+            Assert.AreEqual(doc, Render());
+        }
+
+        [DataTestMethod]
+        [DataRow(1920, 1080)]
+        [DataRow(1080, 1920)]
         public void CapabilityCardsFollowNarration(int width, int height)
         {
             var block = new Renderer.VideoAssemblyBlock {

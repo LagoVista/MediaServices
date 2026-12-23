@@ -610,6 +610,7 @@ namespace LagoVista.MediaServices.Models
                     content.AppendLine($"label[{labelIndex}]");
                     content.AppendLine($"id={NormalizeHashValue(label.Id)}");
                     content.AppendLine($"text={NormalizeHashValue(label.Text)}");
+                    if (!String.IsNullOrWhiteSpace(label.BulletIconKey)) content.AppendLine($"icon={NormalizeHashValue(label.BulletIconKey)}");
                     content.AppendLine($"binding={label.Binding}");
                     content.AppendLine($"x={label.X.ToString(CultureInfo.InvariantCulture)}");
                     content.AppendLine($"y={label.Y.ToString(CultureInfo.InvariantCulture)}");
@@ -1108,6 +1109,8 @@ namespace LagoVista.MediaServices.Models
         Icon: "lago-icon://system/nuvos-semantic-icon/video-production-default", FactoryUrl: "/api/media/videocomposition/label/factory")]
     public sealed class VideoCompositionTextLabel : IFormDescriptor
     {
+        public string BulletIconKey { get; set; }
+
         public VideoCompositionTextLabel()
         {
             Id = Guid.NewGuid().ToId();

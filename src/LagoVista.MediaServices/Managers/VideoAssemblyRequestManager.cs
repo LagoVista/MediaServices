@@ -1425,6 +1425,7 @@ namespace LagoVista.MediaServices.Managers
             return new VideoAssemblyTextLabel
             {
                 Text = ResolveCompositionLabelText(composition, label),
+                BulletIconKey = label.BulletIconKey,
                 X = label.X,
                 Y = label.Y,
                 FontSize = label.FontSize,

@@ -796,7 +796,7 @@ namespace LagoVista.MediaServices.Managers
                         var slide = content.Slides[index];
                         var block = CloneBlocks(new List<VideoCompositionBlock> { details }).Single();
                         ConfigureCapabilitySlideBlock(block, VideoCompositionBlockRole.Content, expanded.Count, audioResources[index], slide.Title, null);
-                        LayoutCapabilityBullets(block, aspectRatio, slide.BulletPoints, slide.Title);
+                        LayoutCapabilityBullets(block, aspectRatio, slide.BulletPoints, slide.Title, slide.BulletIconKeys);
                         expanded.Add(block);
                     }
                     continue;
@@ -830,9 +830,10 @@ namespace LagoVista.MediaServices.Managers
             return expanded;
         }
 
-        public static void LayoutCapabilityBullets(VideoCompositionBlock block, VideoProductionAspectRatio ratio, IEnumerable<string> points, string title)
+        public static void LayoutCapabilityBullets(VideoCompositionBlock block, VideoProductionAspectRatio ratio, IEnumerable<string> points, string title, IReadOnlyList<string> iconKeys = null)
         {
-            var bullets = points.Where(p => !String.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToList();
+            var bullets = points.Select((point, index) => new { Text = point?.Trim(), Icon = iconKeys != null && index < iconKeys.Count ? iconKeys[index] : null })
+                .Where(p => !String.IsNullOrWhiteSpace(p.Text)).ToList();
             var portrait = ratio == VideoProductionAspectRatio.Portrait9x16;
             var width = portrait ? 1080 : 1920;
             var height = portrait ? 1920 : 1080;
@@ -852,7 +853,7 @@ namespace LagoVista.MediaServices.Managers
             {
                 block.CompositionLabels.Add(new VideoCompositionTextLabel
                 {
-                    Text = "• " + bullets[i], Binding = VideoCompositionLabelBinding.None,
+                    Text = "• " + bullets[i].Text, BulletIconKey = bullets[i].Icon, Binding = VideoCompositionLabelBinding.None,
                     X = width * 6 / 100, Y = height * 26 / 100 + row * i,
                     FontSize = size, Bold = true, MaxWidth = width * 88 / 100,
                     Color = "#FFFFFF", Effect = VideoCompositionTextEffect.DropShadow, EffectColor = "#000000"
@@ -879,7 +880,7 @@ namespace LagoVista.MediaServices.Managers
                         s.BulletPoints.Where(p => !String.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).SequenceEqual(points));
                     if (!String.IsNullOrWhiteSpace(match?.Title))
                     {
-                        LayoutCapabilityBullets(block, composition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9, points, match.Title);
+                        LayoutCapabilityBullets(block, composition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9, points, match.Title, match.BulletIconKeys);
                         changed = true;
                     }
                     continue;

@@ -126,6 +126,7 @@ namespace LagoVista.VideoAssembly
         {
             if (block.Key?.StartsWith("capability-slide-", StringComparison.Ordinal) != true || block.Labels == null) return false;
             var points = new List<string>();
+            var icons = new List<string>();
             string title = null;
             foreach (var label in block.Labels)
             {
@@ -134,7 +135,11 @@ namespace LagoVista.VideoAssembly
                 if (value.StartsWith("•", StringComparison.Ordinal))
                 {
                     var point = value.Substring(1).Trim();
-                    if (point.Length > 0) points.Add(point);
+                    if (point.Length > 0)
+                    {
+                        points.Add(point);
+                        icons.Add(IconPath(label.BulletIconKey));
+                    }
                 }
                 else if (title == null && points.Count == 0) title = value.Trim();
                 else return false;
@@ -224,12 +229,82 @@ namespace LagoVista.VideoAssembly
                     $@"\bord{rim}\3c&HAA8160&\3a&H65&");
                 Box(3, start, next, x, y, width, row, r, "462508", "44",
                     $@"\bord{edge}\3c&HFFBD27&");
-                Draw(3, start, duration, x + pad * 3 / 4, y + row / 2,
-                    $@"\an4\p1\c&H{gold}&", $"m 0 {tick/2} l {tick/8} {tick*3/8} {tick*3/8} {tick*5/8} {tick*7/8} {tick/8} {tick} {tick/4} {tick*3/8} {tick*7/8}");
+                if (icons[i] != null)
+                {
+                    int scale = tick * 100 / 22;
+                    Draw(3, start, duration, x + pad * 3 / 4 + tick / 2, y + row / 2,
+                        $@"\an5\p1\fscx{scale}\fscy{scale}\bord{Math.Max(1, tick / 24)}\3c&H{gold}&\c&H{gold}&", icons[i]);
+                }
+                else
+                {
+                    Draw(3, start, duration, x + pad * 3 / 4, y + row / 2,
+                        $@"\an4\p1\c&H{gold}&", $"m 0 {tick/2} l {tick/8} {tick*3/8} {tick*3/8} {tick*5/8} {tick*7/8} {tick/8} {tick} {tick/4} {tick*3/8} {tick*7/8}");
+                }
                 var body = Fit(points[i], available, row * 9 / 10, font);
                 Caption(body.text, body.size, start, tx, y + row / 2);
             }
             return true;
+        }
+
+        // Outline paths in a 24-unit square. Retrace each stroke so libass draws
+        // only its rounded border, without filling the inside of the symbol.
+        private static string IconPath(string key)
+        {
+            string strokes = key?.Trim().ToLowerInvariant() switch
+            {
+                "shield-check" => "12 2 21 6 21 13 18 18 12 22 6 18 3 13 3 6 12 2|8 12 11 15 16 9",
+                "laptop-check" => "4 17 4 4 20 4 20 17 4 17|1 20 23 20|8 10 11 13 16 8",
+                "layers" => "2 7 12 2 22 7 12 12 2 7|2 12 12 17 22 12|2 17 12 22 22 17",
+                "target" => "22 12 21 16 19 19 16 21 12 22 8 21 5 19 3 16 2 12 3 8 5 5 8 3 12 2 16 3 19 5 21 8 22 12|18 12 18 14 16 16 14 18 12 18 10 18 8 16 6 14 6 12 6 10 8 8 10 6 12 6 14 6 16 8 18 10 18 12|14 12 14 13 13 13 13 14 12 14 11 14 11 13 10 13 10 12 10 11 11 11 11 10 12 10 13 10 13 11 14 11 14 12",
+                "clipboard-check" => "8 4 4 4 4 22 20 22 20 4 16 4|8 2 16 2 16 6 8 6 8 2|8 13 11 16 16 10",
+                "user" => "16 7 16 9 15 10 14 11 12 11 10 11 9 10 8 9 8 7 8 5 9 4 10 3 12 3 14 3 15 4 16 5 16 7|4 21 4 19 6 16 9 15 15 15 18 16 20 19 20 21",
+                "users" => "13 7 13 9 12 10 11 11 9 11 7 11 6 10 5 9 5 7 5 5 6 4 7 3 9 3 11 3 12 4 13 5 13 7|2 21 2 18 5 15 13 15 16 18 16 21|16 3 19 5 19 9 16 11|19 15 22 18 22 21",
+                "inbox" => "2 13 6 4 18 4 22 13 22 20 2 20 2 13 8 13 10 16 14 16 16 13 22 13",
+                "send" => "2 10 22 2 14 22 10 14 2 10|10 14 22 2",
+                "package" => "2 7 12 2 22 7 12 12 2 7|2 7 2 17 12 22 22 17 22 7|12 12 12 22|7 5 17 10",
+                "file-text" => "5 2 15 2 20 7 20 22 5 22 5 2|15 2 15 7 20 7|9 12 16 12|9 16 16 16",
+                "search" => "18 10 17 13 16 16 13 17 10 18 7 17 4 16 3 13 2 10 3 7 4 4 7 3 10 2 13 3 16 4 17 7 18 10|16 16 22 22",
+                "chart" => "3 3 3 21 22 21|8 16 8 11|14 16 14 5|20 16 20 8",
+                "calendar" => "3 5 21 5 21 21 3 21 3 5|3 10 21 10|8 2 8 7|16 2 16 7|8 15 11 18 16 13",
+                "clock" => "22 12 21 16 19 19 16 21 12 22 8 21 5 19 3 16 2 12 3 8 5 5 8 3 12 2 16 3 19 5 21 8 22 12|12 6 12 12 16 14",
+                "lock" => "4 10 20 10 20 22 4 22 4 10|7 10 7 6 9 3 12 2 15 3 17 6 17 10|12 15 12 17",
+                "key" => "22 8 22 10 20 12 18 14 16 14 14 14 12 12 10 10 10 8 10 6 12 4 14 2 16 2 18 2 20 4 22 6 22 8|12 12 2 22|5 19 8 22|8 16 10 18",
+                "settings" => "16 12 16 14 15 15 14 16 12 16 10 16 9 15 8 14 8 12 8 10 9 9 10 8 12 8 14 8 15 9 16 10 16 12|10 2 14 2 15 5 18 6 21 6 23 10 20 12 20 14 22 17 19 20 16 19 14 20 14 22 10 22 9 19 6 18 3 19 1 15 4 12 4 10 2 7 5 4 8 5 10 2",
+                "workflow" => "2 2 10 2 10 10 2 10 2 2|14 14 22 14 22 22 14 22 14 14|6 10 6 16 8 18 14 18",
+                "link" => "9 14 15 8|8 9 4 13 2 17 4 21 8 22 11 20 15 16|9 8 14 3 18 2 22 6 21 10 17 14",
+                "database" => "3 6 5 4 12 3 19 4 21 6 19 8 12 9 5 8 3 6 3 18 6 20 12 21 18 20 21 18 21 6|3 12 6 14 12 15 18 14 21 12",
+                "cloud" => "6 19 3 18 1 14 2 11 5 9 7 5 11 4 15 5 18 10 21 11 23 14 22 17 19 19 6 19",
+                "globe" => "22 12 21 16 19 19 16 21 12 22 8 21 5 19 3 16 2 12 3 8 5 5 8 3 12 2 16 3 19 5 21 8 22 12|2 12 22 12|12 2 9 6 8 12 9 18 12 22 15 18 16 12 15 6 12 2",
+                "mail" => "2 5 22 5 22 19 2 19 2 5|2 6 12 13 22 6",
+                "message" => "3 3 21 3 21 17 9 17 3 22 3 3|8 8 16 8|8 12 13 12",
+                "lightbulb" => "9 17 8 14 5 10 5 7 7 4 12 2 17 4 19 7 19 10 16 14 15 17 9 17|10 21 14 21",
+                "flag" => "4 22 4 3 10 2 16 5 21 4 21 15 16 16 10 13 4 14",
+                "star" => "12 2 15 9 22 9 17 14 18 21 12 18 6 21 7 14 2 9 9 9 12 2",
+                "heart" => "12 21 3 12 2 7 5 4 9 4 12 7 15 4 19 4 22 7 21 12 12 21",
+                "alert" => "12 2 23 21 1 21 12 2|12 9 12 13|12 17 12 18",
+                "wrench" => "15 2 10 6 10 11 2 19 5 22 13 14 18 14 22 9 22 6 18 10 14 6 18 2 15 2",
+                "code" => "7 6 1 12 7 18|17 6 23 12 17 18|14 3 10 21",
+                "refresh" => "3 10 5 6 9 3 15 3 21 9 15 9|21 9 21 3|21 14 19 18 15 21 9 21 3 15 9 15|3 15 3 21",
+                "eye" => "1 12 6 6 12 4 18 6 23 12 18 18 12 20 6 18 1 12|16 12 16 14 15 15 14 16 12 16 10 16 9 15 8 14 8 12 8 10 9 9 10 8 12 8 14 8 15 9 16 10 16 12",
+                "list" => "3 5 4 5|9 5 21 5|3 12 4 12|9 12 21 12|3 19 4 19|9 19 21 19",
+                "folder" => "2 4 9 4 12 7 22 7 22 20 2 20 2 4",
+                "briefcase" => "2 7 22 7 22 21 2 21 2 7|8 7 8 3 16 3 16 7|2 12 22 12|12 12 12 15",
+                "truck" => "2 17 2 5 15 5 15 17 8 17|15 8 19 8 22 12 22 17 21 17|15 12 22 12|7 18 7 19 6 19 6 20 5 20 4 20 4 19 3 19 3 18 3 17 4 17 4 16 5 16 6 16 6 17 7 17 7 18|20 18 20 19 19 19 19 20 18 20 17 20 17 19 16 19 16 18 16 17 17 17 17 16 18 16 19 16 19 17 20 17 20 18",
+                "receipt" => "5 2 8 4 12 2 16 4 19 2 19 22 16 20 12 22 8 20 5 22 5 2|9 9 15 9|9 14 15 14",
+                _ => null
+            };
+            if (strokes == null) return null;
+            var path = new StringBuilder();
+            foreach (var stroke in strokes.Split('|'))
+            {
+                var coords = stroke.Split(' ');
+                path.Append($"m {coords[0]} {coords[1]} l ");
+                for (int j = 2; j < coords.Length; j += 2)
+                    path.Append($"{coords[j]} {coords[j + 1]} ");
+                for (int j = coords.Length - 4; j >= 0; j -= 2)
+                    path.Append($"{coords[j]} {coords[j + 1]} ");
+            }
+            return path.ToString().TrimEnd();
         }
 
         private static int ResolveAlignment(VideoAssemblyTextAlignment alignment)
