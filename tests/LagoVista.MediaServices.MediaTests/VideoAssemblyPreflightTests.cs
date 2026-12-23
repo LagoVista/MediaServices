@@ -149,7 +149,26 @@ namespace LagoVista.MediaServices.MediaTests
             Assert.AreEqual(imageFilter, videoFilter);
         }
 
-        private static string ImageCompositeFilter(int width, int height, double x, double y, bool presenter = false)
+        [TestMethod]
+        public void NarrationKeepsAuthoredGainWithoutAveragingWithSilence()
+        {
+            var voice = ImageCompositeFilter(1920, 1080, 0.5, 0.5, audio: new Renderer.VideoAssemblyAudio
+            {
+                Source = new Renderer.VideoAssemblySource { DurationSeconds = 1 }, Loop = false, Volume = 0.75, FadeOutSeconds = 0.2
+            });
+            StringAssert.Contains(voice, "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,volume=0.75");
+            StringAssert.Contains(voice, "afade=t=out");
+            StringAssert.Contains(voice, "normalize=0[aout]");
+            var music = ImageCompositeFilter(1920, 1080, 0.5, 0.5, audio: new Renderer.VideoAssemblyAudio
+            {
+                Source = new Renderer.VideoAssemblySource(), Loop = false, Volume = 0.2
+            });
+            Assert.IsFalse(music.Contains("loudnorm"));
+            Assert.IsFalse(music.Contains("normalize=0"));
+            StringAssert.Contains(music, "volume=0.2");
+        }
+
+        private static string ImageCompositeFilter(int width, int height, double x, double y, bool presenter = false, Renderer.VideoAssemblyAudio audio = null)
         {
             var serviceType = typeof(LagoVista.VideoAssembly.FfmpegVideoAssemblyService);
             var segmentType = serviceType.GetNestedType("VideoAssemblySegment", BindingFlags.NonPublic);
@@ -161,6 +180,7 @@ namespace LagoVista.MediaServices.MediaTests
                 {
                     new Renderer.VideoAssemblyImageOverlay { Scale = 0.8, PositionX = x, PositionY = y, Opacity = 1 }
                 },
+                BackgroundAudio = audio,
                 PresenterLayout = new Renderer.VideoAssemblyPresenterLayout { PositionX = x, PositionY = y }
             };
             segmentType.GetProperty("Block").SetValue(segment, block);
@@ -170,7 +190,7 @@ namespace LagoVista.MediaServices.MediaTests
             // Filter construction has no I/O dependencies when no subtitle file is supplied.
             var service = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(serviceType);
             var method = serviceType.GetMethod("BuildCompositeFilter", BindingFlags.NonPublic | BindingFlags.Instance);
-            return (string)method.Invoke(service, new object[] { segment, 0, presenter ? (int?)3 : null, new int[] { 1 }, 2, null });
+            return (string)method.Invoke(service, new object[] { segment, 0, presenter ? (int?)3 : null, new int[] { 1 }, 2, audio == null ? (int?)null : 4 });
         }
 
         [TestMethod]

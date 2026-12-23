@@ -713,9 +713,12 @@ namespace LagoVista.VideoAssembly
             if (backgroundAudioInput.HasValue)
             {
                 var audio = segment.Block.BackgroundAudio;
+                // ResolveNarrationAudioSourceAsync supplies source duration only for Image + Audio.
+                var narration = segment.Block.Type == VideoAssemblyBlockType.Image &&
+                    !audio.Loop && audio.Source?.DurationSeconds > 0;
                 var backgroundFilters = new List<string>
                 {
-                    "aresample=48000",
+                    narration ? SpeechFilter : "aresample=48000",
                     $"volume={FormatSeconds(audio.Volume)}",
                     $"atrim=0:{FormatSeconds(segment.DurationSeconds)}"
                 };
@@ -728,7 +731,10 @@ namespace LagoVista.VideoAssembly
                 }
 
                 filters.Add($"[{backgroundAudioInput.Value}:a]{String.Join(",", backgroundFilters)}[backgrounda]");
-                filters.Add("[primarya][backgrounda]amix=inputs=2:duration=first:dropout_transition=0[aout]");
+                // The primary track for a narrated still is silent. Averaging would halve the voice.
+                filters.Add(narration
+                    ? "[primarya][backgrounda]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]"
+                    : "[primarya][backgrounda]amix=inputs=2:duration=first:dropout_transition=0[aout]");
             }
             else
             {
@@ -765,9 +771,15 @@ namespace LagoVista.VideoAssembly
             return $"scale={segment.FrameWidth}:{segment.FrameHeight}:force_original_aspect_ratio=increase,crop={segment.FrameWidth}:{segment.FrameHeight},setsar=1,fps=30,format=yuv420p";
         }
 
+        private const string SpeechFilter = "aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000";
+
         private static string BuildAudioFilter(VideoAssemblySegment segment)
         {
-            var filters = new List<string> { "aresample=48000" };
+            var filters = new List<string>
+            {
+                segment.Block.Type == VideoAssemblyBlockType.Video && segment.Inspection?.HasAudio == true
+                    ? SpeechFilter : "aresample=48000"
+            };
             if (segment.Block.FadeInSeconds > 0) filters.Add($"afade=t=in:st=0:d={FormatSeconds(Math.Min(segment.Block.FadeInSeconds, segment.DurationSeconds))}");
 
             if (segment.Block.FadeOutSeconds > 0)
