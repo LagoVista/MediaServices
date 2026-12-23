@@ -99,6 +99,10 @@ namespace LagoVista.MediaServices.MediaTests
             StringAssert.Contains(doc, "Dialogue: 1,0:00:04.00,0:00:08.00");
             StringAssert.Contains(doc, "Dialogue: 4,0:00:08.00,0:00:12.00");
             StringAssert.Contains(doc, @"\move(");
+            StringAssert.Contains(doc, @"\blur");
+            StringAssert.Contains(doc, @"\3c&HFFBD27&");
+            StringAssert.Contains(doc, @"\b800");
+            StringAssert.Contains(doc, "Dialogue: 3,0:00:04.00,0:00:08.00");
             StringAssert.Contains(doc, @"\N");
             Assert.IsFalse(doc.Contains("•"));
             block.Key = "intro";
