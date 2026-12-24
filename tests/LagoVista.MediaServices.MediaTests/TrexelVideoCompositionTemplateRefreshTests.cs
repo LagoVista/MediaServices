@@ -12,6 +12,67 @@ namespace LagoVista.MediaServices.MediaTests
     public class TrexelVideoCompositionTemplateRefreshTests
     {
         [TestMethod]
+        public void AutomaticPresenterFitsCroppedSourceAndPreservesHorizontalAnchor()
+        {
+            var block = new VideoCompositionBlock { PresenterAutoFit = true, PresenterPositionX = 0.68 };
+            TrexelPresenterLayout.FitAutomaticPresenter(block, 818, 1060, false);
+            Assert.AreEqual(0.88 * 1080, block.PresenterScale * 1920 * 1060 / 818, 0.001);
+            Assert.AreEqual(0.68, block.PresenterPositionX, 0.001);
+            Assert.AreEqual(1.0, block.PresenterPositionY, 0.001);
+            TrexelPresenterLayout.FitAutomaticPresenter(block, 640, 1080, true);
+            Assert.AreEqual(0.80 * 1920, block.PresenterScale * 1080 * 1080 / 640, 0.001);
+            TrexelPresenterLayout.FitAutomaticPresenter(block, 1920, 400, true);
+            Assert.AreEqual(1.0, block.PresenterScale, 0.001);
+            block.PresenterTargetHeightPercent = 50;
+            block.PresenterBottomAnchored = false;
+            block.PresenterPositionY = 0.4;
+            TrexelPresenterLayout.FitAutomaticPresenter(block, 818, 1060, false);
+            Assert.AreEqual(0.50 * 1080, block.PresenterScale * 1920 * 1060 / 818, 0.001);
+            Assert.AreEqual(0.4, block.PresenterPositionY, 0.001);
+        }
+
+        [TestMethod]
+        public void GenericPresenterDisclosureIsStableOptionalAndDoesNotDuplicateTrexelIdentity()
+        {
+            var composition = MakeComposition();
+            composition.SourceEntityType = "BusinessCapability";
+            var presenter = composition.Blocks.Single(b => b.Role == VideoCompositionBlockRole.Content);
+            presenter.Type = VideoCompositionBlockType.Video;
+            presenter.ShowAiGeneratedCharacter = true;
+            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(composition);
+            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(composition);
+            var label = presenter.CompositionLabels.Single(l => l.Id == TrexelVideoDisclosurePolicy.GenericPresenterIdentitySlot);
+            Assert.AreEqual("AI Generated Character", label.Text);
+            Assert.AreEqual(0d, label.DelaySeconds);
+            Assert.IsNull(label.VisibleDurationSeconds);
+            presenter.ShowAiGeneratedCharacter = false;
+            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(composition);
+            Assert.IsFalse(presenter.CompositionLabels.Any(l => l.Id == TrexelVideoDisclosurePolicy.GenericPresenterIdentitySlot));
+            composition.SourceEntityType = "VirtualTeamMember";
+            presenter.ShowAiGeneratedCharacter = true;
+            TrexelVideoDisclosurePolicy.EnsureEditableSlots(composition);
+            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(composition);
+            Assert.IsFalse(presenter.CompositionLabels.Any(l => l.Id == TrexelVideoDisclosurePolicy.GenericPresenterIdentitySlot));
+            Assert.IsNull(TrexelVideoDisclosurePolicy.Validate(composition));
+        }
+
+        [TestMethod]
+        public void PresenterTimelinePreservesRecordingFadesAndTimedIllustration()
+        {
+            var old = new VideoCompositionBlock { DurationSeconds = 37, FadeInSeconds = 0.5, FadeOutSeconds = 1.2 };
+            old.OverlayImages.Add(new VideoCompositionBlockImage { Id = "timed-illustration", DelaySeconds = 12, VisibleDurationSeconds = 5, FadeInSeconds = 0.5 });
+            var current = new VideoCompositionBlock { DurationSeconds = 5, PresenterAutoFit = true };
+            TrexelVideoCompositionTemplateRefresh.PreservePresenterTimeline(current, old);
+            Assert.AreEqual(37d, current.DurationSeconds.Value);
+            Assert.AreEqual(0.5, current.FadeInSeconds);
+            Assert.AreEqual(1.2, current.FadeOutSeconds);
+            Assert.AreEqual(12d, current.OverlayImages.Single().DelaySeconds);
+            Assert.AreEqual(5d, current.OverlayImages.Single().VisibleDurationSeconds.Value);
+            Assert.AreEqual(0.5, current.OverlayImages.Single().FadeInSeconds);
+            Assert.AreEqual(true, current.PresenterAutoFit);
+        }
+
+        [TestMethod]
         public void CapabilityPresenterFitsEachCanvasWithoutMovingItsHorizontalAnchor()
         {
             var block = new VideoCompositionBlock { PresenterScale = 1.2, PresenterPositionX = 0.68, PresenterPositionY = 0.5 };

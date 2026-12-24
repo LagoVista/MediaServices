@@ -438,7 +438,12 @@ namespace LagoVista.MediaServices.Managers
             // Do not let a master template's placeholder duration trim or extend the clip.
             if (presenterMediaResource.DurationSeconds.HasValue && presenterMediaResource.DurationSeconds.Value > 0)
                 contentBlock.DurationSeconds = presenterMediaResource.DurationSeconds.Value;
-            TrexelPresenterLayout.Apply(contentBlock, presenterMediaResource.Width.Value, presenterMediaResource.Height.Value);
+            contentBlock.PresenterAutoFit ??= true;
+            contentBlock.PresenterBottomAnchored ??= true;
+            contentBlock.ShowAiGeneratedCharacter ??= true;
+            if (contentBlock.PresenterAutoFit == true)
+                TrexelPresenterLayout.FitAutomaticPresenter(contentBlock, presenterMediaResource.Width.Value, presenterMediaResource.Height.Value,
+                    composition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9);
             composition.NotificationRunId = request.RunId;
             composition.LastUpdatedBy = user;
             composition.LastUpdatedDate = UtcTimestamp.Now;

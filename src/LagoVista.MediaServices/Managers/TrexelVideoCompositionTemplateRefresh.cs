@@ -44,6 +44,38 @@ namespace LagoVista.MediaServices.Managers
         /// history. The new blocks are staged in memory; reject a broken template
         /// without changing the persisted source-template binding.
         /// </summary>
+        public static void PreservePresenterTimeline(VideoCompositionBlock target, VideoCompositionBlock existing)
+        {
+            target.MediaResource = existing.MediaResource;
+            target.MediaResourceFileName = existing.MediaResourceFileName;
+            target.MediaResourceMimeType = existing.MediaResourceMimeType;
+            target.ThumbnailUrl = existing.ThumbnailUrl;
+            target.DurationSeconds = existing.DurationSeconds;
+            target.FadeInSeconds = existing.FadeInSeconds;
+            target.FadeOutSeconds = existing.FadeOutSeconds;
+            if (!target.PresenterAutoFit.HasValue && existing.PresenterAutoFit.HasValue) CopyPresenterLayout(target, existing);
+            target.ShowAiGeneratedCharacter ??= existing.ShowAiGeneratedCharacter;
+            target.OverlayImages = target.OverlayImages ?? new List<VideoCompositionBlockImage>();
+            foreach (var image in existing.OverlayImages ?? new List<VideoCompositionBlockImage>())
+            {
+                if (image == null || !(image.Id == SupportingGraphicOverlaySlot || image.DelaySeconds > 0 ||
+                    image.VisibleDurationSeconds.HasValue || image.FadeInSeconds > 0 || image.FadeOutSeconds > 0)) continue;
+                target.OverlayImages.RemoveAll(item => item != null && String.Equals(item.Id, image.Id, StringComparison.OrdinalIgnoreCase));
+                target.OverlayImages.Add(JsonConvert.DeserializeObject<VideoCompositionBlockImage>(JsonConvert.SerializeObject(image)));
+            }
+        }
+
+        public static void CopyPresenterLayout(VideoCompositionBlock target, VideoCompositionBlock existing)
+        {
+            target.PresenterAutoFit = existing.PresenterAutoFit;
+            target.PresenterTargetHeightPercent = existing.PresenterTargetHeightPercent;
+            target.PresenterBottomAnchored = existing.PresenterBottomAnchored;
+            target.PresenterScale = existing.PresenterScale;
+            target.PresenterPositionX = existing.PresenterPositionX;
+            target.PresenterPositionY = existing.PresenterPositionY;
+            target.ShowAiGeneratedCharacter = existing.ShowAiGeneratedCharacter;
+        }
+
         public static string ApplySelectedTemplate(VideoComposition composition, VideoCompositionTemplate template)
         {
             if (composition == null)
@@ -96,24 +128,12 @@ namespace LagoVista.MediaServices.Managers
             }
 
             var newContent = freshBlocks.Single(block => block.Role == VideoCompositionBlockRole.Content);
-            newContent.MediaResource = currentContent.MediaResource;
-            newContent.MediaResourceFileName = currentContent.MediaResourceFileName;
-            newContent.MediaResourceMimeType = currentContent.MediaResourceMimeType;
-            newContent.ThumbnailUrl = currentContent.ThumbnailUrl;
-            OverlaySupportingGraphic(newContent, currentContent);
-            // Presenter duration is media-specific, not a global template setting.
-            if (currentContent.DurationSeconds.HasValue && currentContent.DurationSeconds.Value > 0)
-                newContent.DurationSeconds = currentContent.DurationSeconds;
+            PreservePresenterTimeline(newContent, currentContent);
 
             composition.Blocks = freshBlocks;
             composition.DefaultLocale = String.IsNullOrWhiteSpace(template.DefaultLocale)
                 ? VideoComposition.DefaultLocaleCode : template.DefaultLocale;
-            composition.BackgroundMediaResource = template.BackgroundMediaResource;
-            composition.BackgroundAudioMediaResource = template.BackgroundAudioMediaResource;
-            composition.BackgroundAudioVolume = template.BackgroundAudioVolume;
-            composition.BackgroundAudioFadeInSeconds = template.BackgroundAudioFadeInSeconds;
-            composition.BackgroundAudioFadeOutSeconds = template.BackgroundAudioFadeOutSeconds;
-            composition.LoopBackgroundAudio = template.LoopBackgroundAudio;
+            // Reapplication does not replace composition-specific background or audio.
             if (composition.OutputMediaLibrary == null)
                 composition.OutputMediaLibrary = template.OutputMediaLibrary;
 

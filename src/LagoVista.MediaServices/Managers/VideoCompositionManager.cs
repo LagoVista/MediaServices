@@ -39,6 +39,7 @@ namespace LagoVista.MediaServices.Managers
 
             await AuthorizeAsync(composition, AuthorizeResult.AuthorizeActions.Create, user, org);
 
+            await InitializePresenterSourcesAsync(composition, null, org);
             await CollectTemplateFieldsAsync(composition, org, user);
             await _repo.AddVideoCompositionAsync(composition);
 
@@ -69,6 +70,7 @@ namespace LagoVista.MediaServices.Managers
                     composition.AssemblyState = persisted.AssemblyState;
             }
 
+            await InitializePresenterSourcesAsync(composition, persisted, org);
             composition.TemplateValues = composition.TemplateValues ?? new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
             if (persisted?.TemplateValues != null)
                 foreach (var value in persisted.TemplateValues)
@@ -166,6 +168,26 @@ namespace LagoVista.MediaServices.Managers
             await PublishVideoCompositionUpdatedAsync(composition);
 
             return InvokeResult<VideoCompositionSocialMediaPostReference>.Create(reference);
+        }
+
+        private async Task InitializePresenterSourcesAsync(VideoComposition composition, VideoComposition persisted, EntityHeader org)
+        {
+            foreach (var block in composition.Blocks.Where(b => b.Type == VideoCompositionBlockType.Video && !String.IsNullOrWhiteSpace(b.MediaResource?.Id)))
+            {
+                var old = persisted?.Blocks?.FirstOrDefault(b => b.Id == block.Id);
+                if (String.Equals(old?.MediaResource?.Id, block.MediaResource.Id, StringComparison.OrdinalIgnoreCase)) continue;
+                var media = await _mediaRepo.GetMediaResourceRecordAsync(block.MediaResource.Id);
+                if (media == null || !String.Equals(media.OwnerOrganization?.Id, org.Id, StringComparison.OrdinalIgnoreCase)) continue;
+                var isAi = String.Equals(media.SourceEntityType, nameof(VideoProduction), StringComparison.OrdinalIgnoreCase);
+                if (isAi)
+                {
+                    block.PresenterAutoFit ??= true;
+                    block.PresenterBottomAnchored ??= true;
+                    block.ShowAiGeneratedCharacter ??= true;
+                }
+                if ((isAi || block.PresenterAutoFit == true) && media.DurationSeconds > 0)
+                    block.DurationSeconds = media.DurationSeconds.Value;
+            }
         }
 
         private async Task CollectTemplateFieldsAsync(VideoComposition composition, EntityHeader org, EntityHeader user)

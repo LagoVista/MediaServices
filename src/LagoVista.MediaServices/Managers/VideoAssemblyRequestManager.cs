@@ -177,9 +177,22 @@ namespace LagoVista.MediaServices.Managers
                 return resolveResult.ToInvokeResult<VideoAssemblyPreparationResult>();
             }
 
+            if (effectiveComposition.SourceCompositionTemplateVersion == composition.SourceCompositionTemplateVersion)
+            {
+                foreach (var block in effectiveComposition.Blocks.Where(b => b.Type == VideoCompositionBlockType.Video))
+                {
+                    var original = composition.Blocks.FirstOrDefault(b => b.Id == block.Id);
+                    if (original?.PresenterAutoFit.HasValue == true)
+                        TrexelVideoCompositionTemplateRefresh.CopyPresenterLayout(block, original);
+                    else if (original?.ShowAiGeneratedCharacter.HasValue == true)
+                        block.ShowAiGeneratedCharacter = original.ShowAiGeneratedCharacter;
+                }
+            }
+
             effectiveComposition.CollectTemplateFields();
 
-            if (TrexelVideoDisclosurePolicy.AppliesTo(effectiveComposition))
+            if (TrexelVideoDisclosurePolicy.AppliesTo(effectiveComposition) &&
+                effectiveComposition.Blocks.Any(b => b.Role == VideoCompositionBlockRole.Content && !b.PresenterAutoFit.HasValue))
             {
                 // Both the master composition and referenced block templates have
                 // now been resolved. Fit the restored presenter to its actual
@@ -218,9 +231,8 @@ namespace LagoVista.MediaServices.Managers
                 {
                     var media = await _mediaServicesManager.GetMediaResourceRecordAsync(presenter.MediaResource.Id, org, user);
                     presenter.BackgroundMediaResource ??= effectiveComposition.BackgroundMediaResource ?? backdrop;
-                    presenter.PresenterPositionY = 1.0;
                     refreshedSlides = true;
-                    if (media?.Width > 0 && media.Height > 0)
+                    if (!presenter.PresenterAutoFit.HasValue && media?.Width > 0 && media.Height > 0)
                     {
                         TrexelPresenterLayout.FitCapabilityPresenter(presenter, media.Width.Value, media.Height.Value,
                             effectiveComposition.AspectRatio.Value == VideoProductionAspectRatio.Portrait9x16);
@@ -229,6 +241,7 @@ namespace LagoVista.MediaServices.Managers
                 }
             }
 
+            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(effectiveComposition);
             var disclosureError = TrexelVideoDisclosurePolicy.Validate(effectiveComposition);
             if (!String.IsNullOrWhiteSpace(disclosureError))
                 return InvokeResult<VideoAssemblyPreparationResult>.FromError(disclosureError);
@@ -1070,17 +1083,18 @@ namespace LagoVista.MediaServices.Managers
                 resolved.SortOrder = block.SortOrder;
                 resolved.SourceBlockTemplate = block.SourceBlockTemplate;
                 resolved.Role = block.Role;
-                if (block.Role == VideoCompositionBlockRole.Content)
+                if (block.Role == VideoCompositionBlockRole.Content || (block.Type == VideoCompositionBlockType.Video &&
+                    block.PresenterAutoFit.HasValue && !String.IsNullOrWhiteSpace(block.MediaResource?.Id)))
                 {
-                    // The presenter media is Trexel-specific even when its scene uses a live block template.
+                    // Keep the assigned presenter recording even when the scene uses a live block template.
                     resolved.MediaResource = block.MediaResource;
                     resolved.MediaResourceFileName = block.MediaResourceFileName;
                     resolved.MediaResourceMimeType = block.MediaResourceMimeType;
                     resolved.ThumbnailUrl = block.ThumbnailUrl;
                     if (block.DurationSeconds.HasValue)
                         resolved.DurationSeconds = block.DurationSeconds;
-                    if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
-                        TrexelVideoCompositionTemplateRefresh.OverlaySupportingGraphic(resolved, block);
+                    if (block.Type == VideoCompositionBlockType.Video)
+                        TrexelVideoCompositionTemplateRefresh.PreservePresenterTimeline(resolved, block);
                 }
 
                 if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
@@ -1160,6 +1174,15 @@ namespace LagoVista.MediaServices.Managers
                     }
 
                     _adminLogger.Trace($"{this.Tag()} [ASSEMBLY SOURCELESS CONTENT] CompositionId={composition.Id}, BlockKey={block.Key}, DurationSeconds={block.DurationSeconds.Value}");
+                }
+
+                if (block.Type == VideoCompositionBlockType.Video && block.PresenterAutoFit == true)
+                {
+                    if (sourceMedia?.Width > 0 && sourceMedia.Height > 0)
+                        TrexelPresenterLayout.FitAutomaticPresenter(block, sourceMedia.Width.Value, sourceMedia.Height.Value,
+                            composition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9);
+                    else
+                        return InvokeResult<List<VideoAssemblyBlock>>.FromError($"Presenter '{block.Key}' requires valid cropped video width and height metadata for automatic framing. Reprocess the source or choose manual framing.");
                 }
 
                 VideoAssemblySource backgroundSource = null;
@@ -1287,7 +1310,7 @@ namespace LagoVista.MediaServices.Managers
                         : new VideoAssemblyPresenterLayout
                         {
                             Scale = block.PresenterScale,
-                            TargetHeightRatio = composition.SourceEntityType == "BusinessCapability" &&
+                            TargetHeightRatio = !block.PresenterAutoFit.HasValue && composition.SourceEntityType == "BusinessCapability" &&
                                 block.Role == VideoCompositionBlockRole.Content && block.Type == VideoCompositionBlockType.Video
                                 ? composition.AspectRatio?.Value switch
                                 {
