@@ -326,6 +326,21 @@ namespace LagoVista.MediaServices.Managers
             if (!validationResult.Successful)
                 return validationResult;
 
+            // Keep the resolved background in the worker request, not as an authored
+            // override on the saved presenter. A cleared override must inherit again.
+            var effectiveInputHash = effectiveComposition.CalculateCurrentInputSha256();
+            foreach (var block in effectiveComposition.Blocks.Where(b => b.Type == VideoCompositionBlockType.Video && b.Role == VideoCompositionBlockRole.Content))
+            {
+                var original = composition.Blocks.FirstOrDefault(b => b.Id == block.Id);
+                if (original == null) continue;
+                block.BackgroundMediaResource = original.BackgroundMediaResource;
+                block.BackgroundAudioMediaResource = original.BackgroundAudioMediaResource;
+                block.BackgroundAudioVolume = original.BackgroundAudioVolume;
+                block.BackgroundAudioFadeInSeconds = original.BackgroundAudioFadeInSeconds;
+                block.BackgroundAudioFadeOutSeconds = original.BackgroundAudioFadeOutSeconds;
+                block.LoopBackgroundAudio = original.LoopBackgroundAudio;
+            }
+
             if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
             {
                 // Store the effective master layout too, so the composition editor and
@@ -362,7 +377,7 @@ namespace LagoVista.MediaServices.Managers
             if (refreshedSlides) composition.Blocks = effectiveComposition.Blocks;
             composition.TemplateValues = effectiveComposition.TemplateValues;
             composition.TemplateFields = effectiveComposition.TemplateFields;
-            composition.CurrentInputSha256 = effectiveComposition.CalculateCurrentInputSha256();
+            composition.CurrentInputSha256 = effectiveInputHash;
             composition.ExecutionInputSha256 = composition.CurrentInputSha256;
             composition.CaptureAssemblyTemplate();
             composition.SetStatus(VideoCompositionStatus.Preparing);

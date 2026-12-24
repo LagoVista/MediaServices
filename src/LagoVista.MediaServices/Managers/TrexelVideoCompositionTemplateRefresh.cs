@@ -54,7 +54,17 @@ namespace LagoVista.MediaServices.Managers
             target.FadeInSeconds = existing.FadeInSeconds;
             target.FadeOutSeconds = existing.FadeOutSeconds;
             if (!target.PresenterAutoFit.HasValue && existing.PresenterAutoFit.HasValue) CopyPresenterLayout(target, existing);
-            target.ShowAiGeneratedCharacter ??= existing.ShowAiGeneratedCharacter;
+            if (!String.IsNullOrWhiteSpace(existing.BackgroundMediaResource?.Id))
+                target.BackgroundMediaResource = existing.BackgroundMediaResource;
+            if (!String.IsNullOrWhiteSpace(existing.BackgroundAudioMediaResource?.Id))
+            {
+                target.BackgroundAudioMediaResource = existing.BackgroundAudioMediaResource;
+                target.BackgroundAudioVolume = existing.BackgroundAudioVolume;
+                target.BackgroundAudioFadeInSeconds = existing.BackgroundAudioFadeInSeconds;
+                target.BackgroundAudioFadeOutSeconds = existing.BackgroundAudioFadeOutSeconds;
+                target.LoopBackgroundAudio = existing.LoopBackgroundAudio;
+            }
+            if (existing.ShowAiGeneratedCharacter.HasValue) target.ShowAiGeneratedCharacter = existing.ShowAiGeneratedCharacter;
             target.OverlayImages = target.OverlayImages ?? new List<VideoCompositionBlockImage>();
             foreach (var image in existing.OverlayImages ?? new List<VideoCompositionBlockImage>())
             {

@@ -540,6 +540,59 @@ namespace LagoVista.MediaServices.MediaTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task ReferencedPresenterBackgroundReachesWorkerBlock(bool portrait)
+        {
+            var composition = Composition(portrait ? VideoProductionAspectRatio.Portrait9x16 : VideoProductionAspectRatio.Landscape16x9);
+            var local = composition.Blocks[0];
+            local.Type = VideoCompositionBlockType.Video;
+            local.Role = VideoCompositionBlockRole.Content;
+            local.CompositionLabels.Clear();
+            local.SourceBlockTemplate = EntityHeader.Create(TemplateId, "Presenter template");
+            var localId = "11111111111111111111111111111111";
+            var templateId = "22222222222222222222222222222222";
+            var defaultId = "33333333333333333333333333333333";
+            composition.BackgroundMediaResource = EntityHeader.Create(defaultId, "Default");
+            local.BackgroundMediaResource = EntityHeader.Create(localId, "Local");
+            var template = new VideoCompositionBlock
+            {
+                Type = VideoCompositionBlockType.Video,
+                Role = VideoCompositionBlockRole.Content,
+                BackgroundMediaResource = EntityHeader.Create(templateId, "Template")
+            };
+            var fixture = new Fixture(composition);
+            fixture.Templates.Setup(manager => manager.GetVideoCompositionBlockTemplateAsync(TemplateId, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
+                .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
+            foreach (var id in new[] { localId, templateId, defaultId, MediaId })
+            {
+                fixture.Media.Setup(manager => manager.GetMediaResourceRecordAsync(id, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
+                    .ReturnsAsync(new MediaResource { Id = id, Name = id, MimeType = id == MediaId ? "video/mp4" : "image/png", OwnerOrganization = Org, Status = EntityHeader<MediaResourceStatus>.Create(MediaResourceStatus.Ready) });
+            }
+            fixture.Sources.Setup(resolver => resolver.ResolveAsync(It.IsAny<MediaResource>(), OrgId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((MediaResource media, string org, CancellationToken token) => InvokeResult<VideoAssemblySource>.Create(new VideoAssemblySource
+                { Url = "https://example.com/" + media.Id, FileName = media.Id, ContentType = media.MimeType }));
+            var resolve = typeof(VideoAssemblyRequestManager).GetMethod("ResolveReferencedBlocksAsync", BindingFlags.NonPublic | BindingFlags.Instance);
+            var build = typeof(VideoAssemblyRequestManager).GetMethod("CreateAssemblyBlocksAsync", BindingFlags.NonPublic | BindingFlags.Instance);
+            async Task Check(string expected)
+            {
+                var copy = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
+                var resolved = await (Task<InvokeResult>)resolve.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None });
+                Assert.IsTrue(resolved.Successful);
+                var blocks = await (Task<InvokeResult<List<VideoAssemblyBlock>>>)build.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None });
+                Assert.IsTrue(blocks.Successful);
+                Assert.AreEqual("https://example.com/" + expected, blocks.Result.Single().Background.Url);
+            }
+            await Check(localId);
+            local.BackgroundMediaResource = null;
+            await Check(templateId);
+            template.BackgroundMediaResource = null;
+            await Check(defaultId);
+            Assert.IsNull(local.BackgroundMediaResource);
+            fixture.VerifyNoWrites();
+        }
+
         [TestMethod]
         public async Task FailedReadIdentifiesInputWithoutLeakingStorageDetails()
         {
