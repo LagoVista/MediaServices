@@ -69,7 +69,12 @@ namespace LagoVista.MediaServices.CloudRepos
             var source = await manager.GetSourceAsync(action.EntityType, action.EntityId, org, user, ct);
             if (source == null) return InvokeResult<EntityVideoRun>.FromError("Entity not found.");
             await Get<Managers.EntityVideoCompositionManager>().AuthorizeProductionAsync(source, org, user);
-            if (action.EntityType == "VirtualTeamMember") action.TrexelId = action.EntityId;
+            if (action.EntityType == "VirtualTeamMember")
+            {
+                action.TrexelId = action.EntityId;
+                if (!action.TemplatesOnly && source.Entity.GetType().GetProperty("AvatarImage")?.GetValue(source.Entity) == null)
+                    return InvokeResult<EntityVideoRun>.FromError("Add a profile image before starting video production.");
+            }
             await table.CreateIfNotExistsAsync(ct);
             var key = action.EntityType + "-" + source.Entity.Id;
             var prior = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, key, cancellationToken: ct);
@@ -178,6 +183,20 @@ namespace LagoVista.MediaServices.CloudRepos
                 run.AttemptId = c.AssemblyState.AttemptId;
                 return;
             }
+            if (!cap && run.Portrait && !a.TemplatesOnly && binding != null && run.ProductionId != null &&
+                c?.IsPublishedTemplateCurrent(master.Id, master.Version) != true &&
+                !String.Equals(run.ProductionId, info.VideoProduction?.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                if (info.VideoProduction == null)
+                    throw new InvalidOperationException("The landscape presenter is missing.");
+                binding.VideoProduction = info.VideoProduction;
+                binding.VideoAvatar = info.VideoAvatar;
+                var linked = await manager.PatchVideoCompositionInfoAsync(a.EntityType, a.EntityId, info, org, user, ct);
+                if (!linked.Successful) throw new InvalidOperationException(linked.Errors.First().Message);
+                run.ProductionId = info.VideoProduction.Id;
+                run.Stage = "Reusing landscape presenter";
+                await checkpoint();
+            }
             var productions = Get<IVideoProductionManager>();
             var p = run.ProductionId == null ? null : await productions.GetVideoProductionAsync(run.ProductionId, org, user);
             if (run.Stage == "Submitting presenter" && (p == null || p.Status?.Value == VideoProductionStatus.Failed))
@@ -192,6 +211,8 @@ namespace LagoVista.MediaServices.CloudRepos
                 throw new InvalidOperationException("Presenter failed. Review the video workbench.");
             var plan = EntityVideoPlan.Evaluate(url, c, master.Id, master.Version, p?.FinalVideoMediaResource?.Id != null,
                 c?.OutputMediaResource?.Id != null && c.IsCurrent, a.TemplatesOnly);
+            if (run.Stage == "Reusing landscape presenter" && p?.FinalVideoMediaResource?.Id != null)
+                plan = EntityVideoPlan.Evaluate(null, null, master.Id, master.Version, true, false, false);
             if (run.Stage == "Composition ready" && plan.Next == EntityVideoStep.ApplyTemplate)
                 throw new InvalidOperationException("The applied template does not match the active master.");
             if (plan.Next == EntityVideoStep.NeedsPresenter) throw new InvalidOperationException("No reusable presenter. Use Complete Now.");
@@ -256,7 +277,14 @@ namespace LagoVista.MediaServices.CloudRepos
             var avatarId = (string)member["VideoAvatar"]?["Id"] ?? selection.VideoAvatar?.Id;
             var avatar = await Get<IVideoAvatarManager>().GetVideoAvatarAsync(avatarId, org, user);
             var look = EntityVideoPlan.ResolveLook(avatar, selection.VideoAvatarLookId);
-            if (look == null || look.Status?.Value != VideoAvatarStatus.Ready || String.IsNullOrWhiteSpace(look.ProviderAvatarId)) throw new InvalidOperationException("Resolve the presenter look in Trexel Videos.");
+            if (look == null || look.Status?.Value == VideoAvatarStatus.Failed)
+                throw new InvalidOperationException("Presenter registration failed or the selected look is unavailable.");
+            if (look.Status?.Value != VideoAvatarStatus.Ready || String.IsNullOrWhiteSpace(look.ProviderAvatarId))
+            {
+                run.Stage = "Waiting for avatar registration";
+                Require(await Get<IVideoAvatarManager>().RefreshProviderAvatarStatusAsync(avatarId, org, user));
+                return;
+            }
             var orchestrator = Get<IEntityVideoProductionOrchestrator>();
             if (plan.Next == EntityVideoStep.PreparePresenter)
             {
@@ -283,6 +311,9 @@ namespace LagoVista.MediaServices.CloudRepos
                 var workspace = Require(cap ? await manager.PrepareCapabilityProductionAsync(request, org, user, ct)
                     : await orchestrator.PrepareAsync(request, org, user, ct));
                 run.ProductionId = workspace.VideoProduction?.Id;
+                if (!cap && run.Portrait && (String.IsNullOrWhiteSpace(run.ProductionId) ||
+                    !String.Equals(run.ProductionId, info.VideoProduction?.Id, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("Portrait must reuse the landscape presenter.");
                 run.Stage = "Waiting for presenter";
             }
             else
