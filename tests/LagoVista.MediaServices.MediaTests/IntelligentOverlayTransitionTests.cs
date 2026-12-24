@@ -1,3 +1,4 @@
+extern alias RendererContracts;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -6,7 +7,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using LagoVista.VideoAssembly;
-using LagoVista.VideoAssembly.Contracts;
+using RendererContracts::LagoVista.VideoAssembly.Contracts;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace LagoVista.MediaServices.MediaTests
