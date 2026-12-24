@@ -6,6 +6,7 @@ using LagoVista.MediaServices.Interfaces;
 using LagoVista.MediaServices.Models;
 using LagoVista.MediaServices.Services;
 using LagoVista.UserAdmin.Models.Users;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System;
@@ -23,6 +24,8 @@ namespace LagoVista.MediaServices.Rest.Controllers
             _heyGenVideoService = heyGenVideoService ?? throw new ArgumentNullException(nameof(heyGenVideoService));
         }
 
+        [McpEndpoint("video-provider-heygen-voices", Description = "heygen voices for video provider in the authenticated organization.", FamilyId = "media")]
+        [Authorize]
         [HttpGet("/api/media/video/providers/heygen/voices")]
         public Task<InvokeResult<HeyGenVoiceListResult>> GetHeyGenVoicesAsync([FromQuery] string language, [FromQuery] string gender, [FromQuery] string type, [FromQuery] string token, [FromQuery] string engine)
         {

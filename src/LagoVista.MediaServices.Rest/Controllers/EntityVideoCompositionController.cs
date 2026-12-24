@@ -6,6 +6,7 @@ using LagoVista.IoT.Web.Common.Controllers;
 using LagoVista.MediaServices.Interfaces;
 using LagoVista.MediaServices.Models;
 using LagoVista.UserAdmin.Models.Users;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System;
@@ -26,18 +27,24 @@ namespace LagoVista.MediaServices.Rest.Controllers
             _productionOrchestrator = productionOrchestrator ?? throw new ArgumentNullException(nameof(productionOrchestrator));
         }
 
+        [McpEndpoint("entity-video-composition-sources", Description = "sources for entity video composition in the authenticated organization.", FamilyId = "media")]
+        [Authorize]
         [HttpGet("/api/media/entityvideocomposition/sources/{entityType}")]
         public Task<ListResponse<EntityVideoCompositionSummary>> GetSourcesAsync(string entityType, CancellationToken cancellationToken = default)
         {
             return _manager.GetSourcesAsync(entityType, OrgEntityHeader, UserEntityHeader, GetListRequestFromHeader(), cancellationToken);
         }
 
+        [McpEndpoint("entity-video-composition-source-get", Description = "source get for entity video composition in the authenticated organization.", FamilyId = "media")]
+        [Authorize]
         [HttpGet("/api/media/entityvideocomposition/source/{entityType}/{entityId}")]
         public Task<EntityVideoCompositionSource> GetSourceAsync(string entityType, string entityId, CancellationToken cancellationToken = default)
         {
             return _manager.GetSourceAsync(entityType, entityId, OrgEntityHeader, UserEntityHeader, cancellationToken);
         }
 
+        [McpEndpoint("entity-video-composition-create", Description = "create for entity video composition in the authenticated organization. Save draft; does not render or publish.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/entityvideocomposition")]
         public Task<InvokeResult<VideoComposition>> CreateCompositionAsync([FromBody] CreateEntityVideoCompositionRequest request, CancellationToken cancellationToken = default)
         {
@@ -47,12 +54,16 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _manager.CreateCompositionAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
         }
 
+        [McpEndpoint("entity-video-composition-sync", Description = "sync for entity video composition in the authenticated organization.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/entityvideocomposition/{entityType}/{entityId}/sync")]
         public Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, CancellationToken cancellationToken = default, string deliverableId = null)
         {
             return _manager.SyncCompositionAsync(entityType, entityId, OrgEntityHeader, UserEntityHeader, cancellationToken, deliverableId);
         }
 
+        [McpEndpoint("entity-video-composition-production-prepare", Description = "production prepare for entity video composition in the authenticated organization. May initiate billable provider work; obtain explicit authorization.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/entityvideocomposition/production")]
         public Task<InvokeResult<EntityVideoProductionWorkspace>> PrepareProductionAsync([FromBody] PrepareEntityVideoProductionRequest request, CancellationToken cancellationToken = default)
         {
@@ -62,12 +73,16 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _productionOrchestrator.PrepareAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
         }
 
+        [McpEndpoint("entity-video-composition-from-production", Description = "from production for entity video composition in the authenticated organization.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/entityvideocomposition/from-production")]
         public Task<InvokeResult<EntityVideoProductionWorkspace>> CreateCompositionFromProductionAsync([FromBody] CreateEntityVideoCompositionFromProductionRequest request, CancellationToken cancellationToken = default)
         {
             return _productionOrchestrator.CreateCompositionAsync(request, OrgEntityHeader, UserEntityHeader, cancellationToken);
         }
 
+        [McpEndpoint("entity-video-composition-info-update", Description = "info update for entity video composition in the authenticated organization.", FamilyId = "media")]
+        [Authorize]
         [HttpPut("/api/media/entityvideocomposition/{entityType}/{entityId}/info")]
         public Task<InvokeResult> PatchVideoCompositionInfoAsync(string entityType, string entityId, [FromBody] PatchEntityVideoCompositionInfoRequest request, CancellationToken cancellationToken = default)
         {

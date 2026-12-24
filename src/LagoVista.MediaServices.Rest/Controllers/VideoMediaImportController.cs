@@ -25,6 +25,16 @@ namespace LagoVista.MediaServices.Rest.Controllers
             _manager = manager ?? throw new ArgumentNullException(nameof(manager));
         }
 
+        [McpEndpoint("video-production-media-ensure", Description = "Ensure import of a completed presenter render to an authorized media resource using the existing worker. Returns existing or newly queued job receipt without worker credentials. Poll video-production-get for progress.", FamilyId = "media")]
+        [Authorize]
+        [HttpPost("/api/media/videoproduction/{id}/mcp/media/ensure")]
+        public async Task<InvokeResult<VideoMcpJobReceipt>> EnsureProviderVideoImportForMcpAsync(string id, [FromQuery] double? thumbnailTimeSeconds = null, CancellationToken cancellationToken = default)
+        {
+            var result = await _manager.EnsureProviderVideoImportAsync(id, thumbnailTimeSeconds, OrgEntityHeader, UserEntityHeader, cancellationToken);
+            if (!result.Successful) return result.ToInvokeResult<VideoMcpJobReceipt>();
+            return InvokeResult<VideoMcpJobReceipt>.Create(VideoMcpJobReceipt.FromProduction(result.Result.Production));
+        }
+
         [HttpPost("/api/media/videoproduction/{id}/media/ensure")]
         public Task<InvokeResult<VideoMediaImportPreparationResult>> EnsureProviderVideoImportAsync(string id, [FromQuery] double? thumbnailTimeSeconds = null, CancellationToken cancellationToken = default)
         {

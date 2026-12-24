@@ -127,6 +127,26 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _manager.CreateSocialMediaPostAsync(id, request, OrgEntityHeader, UserEntityHeader);
         }
 
+        [McpEndpoint("video-composition-assemble", Description = "Queue assembly of an existing composition using the existing video worker. Returns a safe job receipt; poll video-composition-get for progress and deliverables. Does not publish to Vimeo.", FamilyId = "media")]
+        [Authorize]
+        [HttpPost("/api/media/videocomposition/{id}/mcp/assemble")]
+        public async Task<InvokeResult<VideoMcpJobReceipt>> QueueAssemblyForMcpAsync(string id, [FromQuery] double? thumbnailTimeSeconds = null, CancellationToken cancellationToken = default)
+        {
+            var result = await _videoAssemblyRequestManager.PrepareAssemblyRequestAsync(id, thumbnailTimeSeconds, OrgEntityHeader, UserEntityHeader, cancellationToken);
+            if (!result.Successful) return result.ToInvokeResult<VideoMcpJobReceipt>();
+            return InvokeResult<VideoMcpJobReceipt>.Create(VideoMcpJobReceipt.FromComposition(result.Result.Composition));
+        }
+
+        [McpEndpoint("video-composition-vimeo-publish", Description = "Queue explicit Vimeo publication for a completed composition. Requires user publication authorization. Returns a safe job receipt; poll video-composition-get.", FamilyId = "media")]
+        [Authorize]
+        [HttpPost("/api/media/videocomposition/{id}/mcp/vimeo")]
+        public async Task<InvokeResult<VideoMcpJobReceipt>> QueueVimeoPublishForMcpAsync(string id, CancellationToken cancellationToken = default)
+        {
+            var result = await _videoAssemblyRequestManager.PrepareVimeoPublishRequestAsync(id, OrgEntityHeader, UserEntityHeader, cancellationToken);
+            if (!result.Successful) return result.ToInvokeResult<VideoMcpJobReceipt>();
+            return InvokeResult<VideoMcpJobReceipt>.Create(VideoMcpJobReceipt.FromComposition(result.Result.Composition));
+        }
+
         [HttpPost("/api/media/videocomposition/{id}/assemble")]
         public Task<InvokeResult<VideoAssemblyPreparationResult>> PrepareAssemblyRequestAsync(string id, [FromQuery] double? thumbnailTimeSeconds = null, CancellationToken cancellationToken = default)
         {

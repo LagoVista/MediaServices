@@ -34,6 +34,8 @@ namespace LagoVista.MediaServices.Rest.Controllers
             _mediaRepo = mediaRepo ?? throw new ArgumentNullException(nameof(mediaRepo));
         }
 
+        [McpEndpoint("video-production-factory", Description = "Create an unsaved draft template; does not render or publish.", FamilyId = "media")]
+        [Authorize]
         [HttpGet("/api/media/videoproduction/factory")]
         public async Task<DetailResponse<VideoProduction>> CreateVideoProductionAsync()
         {
@@ -66,6 +68,8 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _manager.GetVideoProductionsForOrgAsync(OrgEntityHeader, UserEntityHeader, GetListRequestFromHeader());
         }
 
+        [McpEndpoint("video-production-create", Description = "create for video production in the authenticated organization. Save draft; does not render or publish.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/videoproduction")]
         public Task<InvokeResult<VideoProduction>> AddVideoProductionAsync([FromBody] VideoProduction production)
         {
@@ -73,6 +77,8 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _manager.AddVideoProductionAsync(production, OrgEntityHeader, UserEntityHeader);
         }
 
+        [McpEndpoint("video-production-update", Description = "Update the complete existing record. GET first and preserve unchanged fields, identifiers, server-managed state and history.", FamilyId = "media")]
+        [Authorize]
         [HttpPut("/api/media/videoproduction")]
         public Task<InvokeResult<VideoProduction>> UpdateVideoProductionAsync([FromBody] VideoProduction production)
         {
@@ -86,12 +92,16 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _manager.DeleteVideoProductionAsync(id, OrgEntityHeader, UserEntityHeader);
         }
 
+        [McpEndpoint("video-production-cost-estimate", Description = "cost estimate for video production in the authenticated organization.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/videoproduction/{id}/cost/estimate")]
         public Task<InvokeResult<VideoProduction>> EstimateVideoProductionCostAsync(string id)
         {
             return _manager.EstimateVideoProductionCostAsync(id, OrgEntityHeader, UserEntityHeader);
         }
 
+        [McpEndpoint("video-production-preview-audio", Description = "preview audio for video production in the authenticated organization. May initiate billable provider work; obtain explicit authorization.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/videoproduction/{id}/preview/audio")]
         public Task<InvokeResult<VideoProduction>> GeneratePreviewAudioAsync(string id)
         {
@@ -99,18 +109,23 @@ namespace LagoVista.MediaServices.Rest.Controllers
         }
 
         [Authorize]
+        [McpEndpoint("video-production-secondary-preview-audio", Description = "secondary preview audio for video production in the authenticated organization. May initiate billable provider work; obtain explicit authorization.", FamilyId = "media")]
         [HttpPost("/api/media/videoproduction/{id}/secondary/{locale}/preview/audio")]
         public Task<InvokeResult<VideoProduction>> GenerateSecondaryPreviewAudioAsync(string id, string locale)
         {
             return _manager.GenerateSecondaryPreviewAudioAsync(id, locale, OrgEntityHeader, UserEntityHeader);
         }
 
+        [McpEndpoint("video-production-submit", Description = "Submit a saved production with current preview audio to the provider and return the persisted production ID and provider status. Explicit billable operation; do not resubmit an in-flight production or request a retake without authorization. Poll video-production-get or status-refresh.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/videoproduction/{id}/submit")]
         public Task<InvokeResult<VideoProduction>> SubmitVideoProductionAsync(string id)
         {
             return _manager.SubmitVideoProductionAsync(id, OrgEntityHeader, UserEntityHeader);
         }
 
+        [McpEndpoint("video-production-status-refresh", Description = "status refresh for video production in the authenticated organization. Refresh only; does not submit a new render.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/videoproduction/{id}/status")]
         public Task<InvokeResult<VideoProduction>> RefreshVideoProductionStatusAsync(string id)
         {
@@ -133,12 +148,16 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return _manager.QueueHistoricalVideoCostBackfillAsync(OrgEntityHeader, UserEntityHeader);
         }
 
+        [McpEndpoint("video-production-vimeo-publish", Description = "Explicitly publish a completed production to Vimeo. Requires user authorization.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/videoproduction/{id}/vimeo/publish")]
         public Task<InvokeResult<VideoProduction>> PublishVideoProductionToVimeoAsync(string id, CancellationToken cancellationToken = default)
         {
             return _manager.PublishVideoProductionToVimeoAsync(id, OrgEntityHeader, UserEntityHeader, cancellationToken);
         }
 
+        [McpEndpoint("video-production-vimeo-status-refresh", Description = "vimeo status refresh for video production in the authenticated organization. Refresh only; does not submit a new render.", FamilyId = "media")]
+        [Authorize]
         [HttpPost("/api/media/videoproduction/{id}/vimeo/refresh")]
         public Task<InvokeResult<VideoProduction>> RefreshVimeoVideoProductionStatusAsync(string id, CancellationToken cancellationToken = default)
         {
