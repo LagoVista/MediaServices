@@ -199,13 +199,32 @@ namespace LagoVista.MediaServices.CloudRepos
             {
                 if (plan.Next == EntityVideoStep.UpdateUrl)
                 {
-                    if (!Uri.TryCreate(c.VimeoVideoUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+                    if (EntityVideoPlan.VimeoId(c.VimeoVideoUrl) == null)
                         throw new InvalidOperationException("Publication has no valid Vimeo URL.");
                     var patch = await Get<IEntityUtilsRepository>().PatchEntityFieldsAsync(a.EntityId,
                         new Dictionary<string, JToken> { [property] = new JValue(c.VimeoVideoUrl) }, user, ct);
                     if (!patch.Successful) throw new InvalidOperationException(patch.Errors.First().Message);
                 }
-                if (run.Portrait) { run.Stage = "Completed"; return; }
+                if (run.Portrait)
+                {
+                    if (!a.TemplatesOnly)
+                    {
+                        var saved = await manager.GetSourceAsync(a.EntityType, a.EntityId, org, user, ct);
+                        var savedInfo = saved.Source.VideoCompositionInfo;
+                        var landscapeId = cap ? savedInfo.Deliverables?.LastOrDefault(d => d.Id == run.LandscapeId)?.Composition?.Id
+                            : savedInfo.Composition?.Id;
+                        var landscape = landscapeId == null ? null : await Get<IVideoCompositionManager>().GetVideoCompositionAsync(landscapeId, org, user);
+                        string ReadUrl(string field) => saved.Entity.GetType().GetProperty(field)?.GetValue(saved.Entity) as string;
+                        var wide = ReadUrl("LandscapeIntroVideoUrl");
+                        var tall = ReadUrl("PortraitIntroVideoUrl");
+                        if (EntityVideoPlan.VimeoId(wide) == null || EntityVideoPlan.VimeoId(tall) == null ||
+                            EntityVideoPlan.VimeoId(wide) == EntityVideoPlan.VimeoId(tall) ||
+                            wide != landscape?.VimeoVideoUrl || tall != c?.VimeoVideoUrl)
+                            throw new InvalidOperationException("Check both saved Vimeo links against their landscape and portrait publications.");
+                    }
+                    run.Stage = "Completed";
+                    return;
+                }
                 run.Portrait = true;
                 run.DeliverableId = run.AttemptId = run.ProductionId = run.CompositionId = null;
                 run.Stage = "Queued";

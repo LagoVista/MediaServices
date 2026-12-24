@@ -11,6 +11,17 @@ namespace LagoVista.MediaServices.Models
         public bool Current { get; private set; }
         public EntityVideoStep Next { get; private set; }
 
+        public static string VimeoId(string value)
+        {
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+                !uri.IsDefaultPort || uri.UserInfo.Length != 0) return null;
+            var pattern = uri.Host == "player.vimeo.com" ? @"^/video/([0-9]+)/?$" :
+                uri.Host == "vimeo.com" || uri.Host == "www.vimeo.com" ? @"^/([0-9]+)(?:/[a-zA-Z0-9]+)?/?$" : null;
+            if (pattern == null) return null;
+            var match = System.Text.RegularExpressions.Regex.Match(uri.AbsolutePath, pattern);
+            return match.Success ? match.Groups[1].Value : null;
+        }
+
         public static string TemplateKey(string type, bool portrait) => type switch
         {
             "VirtualTeamMember" => portrait ? "vct6359860906d743bc90b972303de6c5bd" : "vctc761408159194bf79c0e352862eb83d2",
@@ -29,8 +40,8 @@ namespace LagoVista.MediaServices.Models
             int version, bool presenterReady, bool outputReady, bool templatesOnly)
         {
             if (String.IsNullOrWhiteSpace(templateId)) throw new ArgumentException("Template is required.", nameof(templateId));
-            var plan = new EntityVideoPlan { Complete = !String.IsNullOrWhiteSpace(url) };
-            var published = composition?.IsPublishedTemplateCurrent(templateId, version) == true;
+            var plan = new EntityVideoPlan { Complete = VimeoId(url) != null && url == composition?.VimeoVideoUrl };
+            var published = VimeoId(composition?.VimeoVideoUrl) != null && composition.IsPublishedTemplateCurrent(templateId, version);
             plan.Current = published && String.Equals(url, composition.VimeoVideoUrl, StringComparison.Ordinal);
             if (plan.Current || (templatesOnly && composition == null)) return plan;
             if (published) plan.Next = EntityVideoStep.UpdateUrl;

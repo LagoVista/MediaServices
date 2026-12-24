@@ -30,6 +30,16 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void VimeoLinksRequireAVideoOnVimeo()
+        {
+            Assert.AreEqual("123", EntityVideoPlan.VimeoId("https://vimeo.com/123/abc123"));
+            Assert.AreEqual("123", EntityVideoPlan.VimeoId("https://player.vimeo.com/video/123?h=abc123"));
+            Assert.IsNull(EntityVideoPlan.VimeoId("https://vimeo.com.example.org/123"));
+            Assert.IsNull(EntityVideoPlan.VimeoId("https://vimeo.com/"));
+            Assert.IsNull(EntityVideoPlan.VimeoId(null));
+        }
+
+        [TestMethod]
         public void FourDistinctTemplates()
         {
             var keys = new System.Collections.Generic.HashSet<string>();
