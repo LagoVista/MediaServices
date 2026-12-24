@@ -86,6 +86,10 @@ namespace LagoVista.MediaServices.CloudRepos
             row["Org"] = JsonConvert.SerializeObject(org);
             row["User"] = JsonConvert.SerializeObject(user);
             row["Pending"] = true;
+            // Only runs accepted after this change participate. A retry gets its own RunId.
+            row["JournalSequence"] = 0L;
+            row["JournalState"] = "";
+            row["JournalEntity"] = source.Entity.Name ?? action.EntityType;
             row["Until"] = DateTimeOffset.UnixEpoch;
             try
             {
@@ -109,11 +113,36 @@ namespace LagoVista.MediaServices.CloudRepos
                 var run = Read(row);
                 async Task Save(bool claim)
                 {
+                    // Persist the milestone number with the media checkpoint. Repeated polls
+                    // and competing workers cannot both commit a transition under the same ETag.
+                    var sequence = row.GetInt64("JournalSequence");
+                    var step = (run.Portrait ? "Portrait" : "Landscape") + " / " + run.Stage;
+                    var state = String.Join("|", step, run.ProductionId, run.CompositionId, run.AttemptId);
+                    var changed = sequence.HasValue && row.GetString("JournalState") != state;
+                    if (changed)
+                    {
+                        row["JournalSequence"] = ++sequence;
+                        row["JournalState"] = state;
+                    }
                     row["Data"] = JsonConvert.SerializeObject(run);
                     row["Pending"] = run.Pending;
                     row["Until"] = claim ? DateTimeOffset.UtcNow.AddMinutes(10) : DateTimeOffset.UnixEpoch;
                     var response = await table.UpdateEntityAsync(row, row.ETag, TableUpdateMode.Replace, ct);
                     row.ETag = response.Headers.ETag.Value;
+                    if (changed)
+                    {
+                        try
+                        {
+                            await Get<IEntityVideoOperationJournal>().RecordRunAsync(row.PartitionKey,
+                                row.GetString("JournalEntity"), run, step, sequence.Value, ct);
+                        }
+                        catch (Exception error) when (!ct.IsCancellationRequested)
+                        {
+                            // Never retry a paid operation because diagnostics failed.
+                            Get<ILogger<EntityVideoRuns>>().LogWarning(error,
+                                "Could not journal video run {RunId} milestone {Sequence}", run.RunId, sequence);
+                        }
+                    }
                 }
                 try { await Save(true); }
                 catch (RequestFailedException ex) when (ex.Status == 412) { continue; }

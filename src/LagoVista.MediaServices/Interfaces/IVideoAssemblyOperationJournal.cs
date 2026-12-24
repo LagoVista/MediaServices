@@ -6,6 +6,12 @@ using System.Threading.Tasks;
 namespace LagoVista.MediaServices.Interfaces
 {
     // Media owns the integration contract; the platform owns operation journal persistence.
+    public interface IEntityVideoOperationJournal
+    {
+        Task RecordRunAsync(string organizationId, string entityName, EntityVideoRun run,
+            string step, long sequence, CancellationToken cancellationToken);
+    }
+
     public interface IVideoAssemblyOperationJournal
     {
         Task StartAsync(string organizationId, string compositionId, string operationId, string kind, CancellationToken cancellationToken);
