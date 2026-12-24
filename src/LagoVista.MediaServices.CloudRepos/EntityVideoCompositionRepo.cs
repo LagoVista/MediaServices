@@ -22,9 +22,11 @@ namespace LagoVista.MediaServices.CloudRepos
         private readonly IEntityUtilsRepository _entityUtilsRepository;
         private readonly IEntityTypeResolver _entityTypeResolver;
         private readonly IDocumentStorageClient _storageClient;
+        private readonly IEntityVideoCatalog _catalog;
 
-        public EntityVideoCompositionRepo(IMediaServicesConnectionSettings settings, IDocumentStorageClientProvider storageProvider, IEntityUtilsRepository entityUtilsRepository, IEntityTypeResolver entityTypeResolver)
+        public EntityVideoCompositionRepo(IMediaServicesConnectionSettings settings, IDocumentStorageClientProvider storageProvider, IEntityUtilsRepository entityUtilsRepository, IEntityTypeResolver entityTypeResolver, IEntityVideoCatalog catalog = null)
         {
+            _catalog = catalog;
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (storageProvider == null) throw new ArgumentNullException(nameof(storageProvider));
 
@@ -45,6 +47,18 @@ namespace LagoVista.MediaServices.CloudRepos
             var normalizedOrgId = orgId.Trim();
 
 
+            if (_catalog != null && (normalizedEntityType == "VirtualTeamMember" || normalizedEntityType == "BusinessCapability"))
+            {
+                var entities = await _catalog.ListAsync(normalizedEntityType, normalizedOrgId);
+                var items = entities.Where(e => e.OwnerOrganization?.Id == normalizedOrgId).OrderBy(e => e.Name)
+                    .Select(e => new EntityVideoCompositionSummary {
+                        Id = e.Id, Name = e.Name, Key = e.Key, EntityType = normalizedEntityType,
+                        VideoCompositionInfo = ((IVideoCompositionSource)e).VideoCompositionInfo,
+                        PortraitIntroVideoUrl = e.GetType().GetProperty("PortraitIntroVideoUrl")?.GetValue(e) as string,
+                        LandscapeIntroVideoUrl = e.GetType().GetProperty("LandscapeIntroVideoUrl")?.GetValue(e) as string
+                    });
+                return ListResponse<EntityVideoCompositionSummary>.Create(request, items);
+            }
             var documents = await _storageClient.QueryAsync<EntityVideoCompositionDocument>(document => document.EntityType == normalizedEntityType && document.OwnerOrganization.Id == normalizedOrgId);
             var summaries = documents.Select(document => new EntityVideoCompositionSummary
             {
@@ -67,6 +81,14 @@ namespace LagoVista.MediaServices.CloudRepos
             if (String.IsNullOrWhiteSpace(orgId)) throw new ArgumentException("Organization id is required.", nameof(orgId));
 
             var modelType = ValidateSourceType(entityType);
+            if (_catalog != null && (entityType == "VirtualTeamMember" || entityType == "BusinessCapability"))
+            {
+                var typed = await _catalog.LoadAsync(entityType, entityId.Trim());
+                if (typed?.OwnerOrganization?.Id != orgId.Trim()) return null;
+                var binding = (IVideoCompositionSource)typed;
+                binding.VideoCompositionInfo ??= new EntityVideoCompositionInfo();
+                return new EntityVideoCompositionSource(typed, binding);
+            }
             var document = await _entityUtilsRepository.GetEntityByIdAsync(entityType.Trim(), entityId.Trim(), orgId.Trim(), cancellationToken).ConfigureAwait(false);
             if (document == null) return null;
 
