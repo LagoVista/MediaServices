@@ -179,6 +179,7 @@ namespace LagoVista.MediaServices.Managers
 
             if (effectiveComposition.SourceCompositionTemplateVersion == composition.SourceCompositionTemplateVersion)
             {
+                PreserveSavedLabelLayout(effectiveComposition, composition);
                 foreach (var block in effectiveComposition.Blocks.Where(b => b.Type == VideoCompositionBlockType.Video))
                 {
                     var original = composition.Blocks.FirstOrDefault(b => b.Id == block.Id);
@@ -1055,6 +1056,20 @@ namespace LagoVista.MediaServices.Managers
                 composition.SourceCompositionTemplate.Id, org, user).ConfigureAwait(false);
             var error = TrexelVideoCompositionTemplateRefresh.Apply(composition, template);
             return String.IsNullOrWhiteSpace(error) ? InvokeResult.Success : InvokeResult.FromError(error);
+        }
+
+        // A same-version assembly renders the saved authoring revision, not older label geometry
+        // from a referenced template. A new master version still intentionally applies its design.
+        private static void PreserveSavedLabelLayout(VideoComposition effective, VideoComposition saved)
+        {
+            foreach (var block in effective.Blocks.Where(b => b.Role == VideoCompositionBlockRole.Intro ||
+                b.Role == VideoCompositionBlockRole.CallToAction))
+            {
+                var original = saved.Blocks.FirstOrDefault(b => b.Id == block.Id);
+                if (original?.CompositionLabels?.Count > 0)
+                    block.CompositionLabels = JsonConvert.DeserializeObject<List<VideoCompositionTextLabel>>(
+                        JsonConvert.SerializeObject(original.CompositionLabels));
+            }
         }
 
         private async Task<InvokeResult> ResolveReferencedBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)

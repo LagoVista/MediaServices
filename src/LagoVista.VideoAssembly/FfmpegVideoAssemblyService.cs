@@ -541,7 +541,7 @@ namespace LagoVista.VideoAssembly
         private async Task<Dictionary<VideoAssemblyTextLabel, int>> MeasureLabelsAsync(VideoAssemblyBlock block, string path, int frameWidth, CancellationToken cancellationToken)
         {
             var widths = new Dictionary<VideoAssemblyTextLabel, int>();
-            var labels = block.Labels?.Where(l => !String.IsNullOrWhiteSpace(l?.Text)).ToList();
+            var labels = block.Labels?.Where(l => !String.IsNullOrWhiteSpace(l?.Text) && !AssSubtitleDocumentBuilder.UsesMultilineLayout(l)).ToList();
             if (labels == null || labels.Count == 0) return widths;
 
             // A wide black strip per label lets libass measure overflow before the final frame clips it.

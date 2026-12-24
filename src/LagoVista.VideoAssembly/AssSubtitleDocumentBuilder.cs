@@ -23,6 +23,7 @@ namespace LagoVista.VideoAssembly
 
         public static int FitFontSize(VideoAssemblyTextLabel label, int frameWidth, int measuredWidth)
         {
+            if (UsesMultilineLayout(label)) return label.FontSize;
             var available = label.Alignment == VideoAssemblyTextAlignment.Center
                 ? 2 * Math.Min(label.X, frameWidth - label.X)
                 : label.Alignment == VideoAssemblyTextAlignment.Right ? label.X : frameWidth - label.X;
@@ -35,6 +36,9 @@ namespace LagoVista.VideoAssembly
                 Console.Error.WriteLine($"Video label at ({label.X},{label.Y}) may overflow at minimum font size {minimum}.");
             return Math.Max(minimum, fitted);
         }
+
+        internal static bool UsesMultilineLayout(VideoAssemblyTextLabel label)
+            => label.MaxWidth > 0 || (label.Text?.IndexOfAny(new[] { '\r', '\n' }) ?? -1) >= 0;
 
         internal string BuildMeasured(VideoAssemblyBlock block, double blockDurationSeconds, int frameWidth, int frameHeight, DateTime? producedUtc, bool includeProductionStamp, Dictionary<VideoAssemblyTextLabel, int> widths)
         {
@@ -73,17 +77,23 @@ namespace LagoVista.VideoAssembly
                     var fadeInMilliseconds = (int)Math.Round(label.FadeInSeconds * 1000);
                     var fadeOutMilliseconds = (int)Math.Round(label.FadeOutSeconds * 1000);
                     var fade = fadeInMilliseconds > 0 || fadeOutMilliseconds > 0 ? $"\\fad({fadeInMilliseconds},{fadeOutMilliseconds})" : String.Empty;
-                    var text = EscapeText(WrapText(label.Text, label.FontSize, label.MaxWidth));
+                    // Use libass glyph metrics and greedy word wrapping, not estimated character counts.
+                    // Explicit line breaks remain hard breaks. A max-width label is a multiline text box.
+                    var text = EscapeText(label.Text);
+                    var wrap = label.MaxWidth > 0;
+                    var margin = wrap ? Math.Max(0, (frameWidth - Math.Min(frameWidth, label.MaxWidth.Value)) / 2) : 0;
+                    var rightMargin = wrap ? Math.Max(0, frameWidth - Math.Min(frameWidth, label.MaxWidth.Value) - margin) : 0;
+                    var eventMargins = $"{margin},{rightMargin},0";
                     var size = widths != null && widths.TryGetValue(label, out var measured)
                         ? FitFontSize(label, frameWidth, measured) : label.FontSize;
-                    var baseOverrides = $"\\an{alignment}\\pos({label.X},{label.Y})\\fn{EscapeOverride(_options.FontFamily)}\\b{weight}\\fs{size}";
+                    var baseOverrides = $"\\an{alignment}\\pos({label.X},{label.Y})\\fn{EscapeOverride(_options.FontFamily)}\\b{weight}\\fs{size}\\q{(wrap ? 1 : 2)}";
 
                     switch (label.Effect)
                     {
                         case VideoAssemblyTextEffect.DropShadow:
                         {
                             var overrides = $"{{{baseOverrides}\\c{color}\\4c{effectColor}\\bord0\\shad3{fade}}}";
-                            document.AppendLine($"Dialogue: 0,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,0,0,0,,{overrides}{text}");
+                            document.AppendLine($"Dialogue: 0,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,{eventMargins},,{overrides}{text}");
                             break;
                         }
 
@@ -93,16 +103,16 @@ namespace LagoVista.VideoAssembly
                             var innerGlow = $"{{{baseOverrides}\\1a&HFF&\\3c{effectColor}\\3a&H73&\\bord4\\blur3\\shad0{fade}}}";
                             var foreground = $"{{{baseOverrides}\\c{color}\\bord0\\shad0\\blur0{fade}}}";
 
-                            document.AppendLine($"Dialogue: 0,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,0,0,0,,{wideGlow}{text}");
-                            document.AppendLine($"Dialogue: 1,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,0,0,0,,{innerGlow}{text}");
-                            document.AppendLine($"Dialogue: 2,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,0,0,0,,{foreground}{text}");
+                            document.AppendLine($"Dialogue: 0,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,{eventMargins},,{wideGlow}{text}");
+                            document.AppendLine($"Dialogue: 1,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,{eventMargins},,{innerGlow}{text}");
+                            document.AppendLine($"Dialogue: 2,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,{eventMargins},,{foreground}{text}");
                             break;
                         }
 
                         default:
                         {
                             var overrides = $"{{{baseOverrides}\\c{color}\\bord0\\shad0{fade}}}";
-                            document.AppendLine($"Dialogue: 0,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,0,0,0,,{overrides}{text}");
+                            document.AppendLine($"Dialogue: 0,{FormatTime(startSeconds)},{FormatTime(endSeconds)},Default,,{eventMargins},,{overrides}{text}");
                             break;
                         }
                     }
