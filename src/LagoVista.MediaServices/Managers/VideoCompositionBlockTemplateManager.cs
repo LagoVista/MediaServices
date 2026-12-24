@@ -188,6 +188,8 @@ namespace LagoVista.MediaServices.Managers
             block.SortOrder = 0;
             block.CompositionLabels = block.CompositionLabels ?? new List<VideoCompositionTextLabel>();
 
+            // The managed AI disclosure is regenerated from the persisted flag at assembly.
+            block.CompositionLabels.RemoveAll(label => String.Equals(label.Id, TrexelVideoDisclosurePolicy.GenericPresenterIdentitySlot, StringComparison.OrdinalIgnoreCase));
             foreach (var label in block.CompositionLabels)
             {
                 label.Id = Guid.NewGuid().ToId();

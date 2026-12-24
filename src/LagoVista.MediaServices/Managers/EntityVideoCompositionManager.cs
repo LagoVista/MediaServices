@@ -626,6 +626,12 @@ namespace LagoVista.MediaServices.Managers
             if (run != null) await RecordNarrationAsync(request, org, user, run, audioResources.Count, null);
             var blocks = ExpandCapabilityScenes(scenes.Result, content, presenter.FinalVideoMediaResource, presenterMedia.DurationSeconds,
                 audioResources, template.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9, trexel.GetContent());
+            foreach (var block in blocks.Where(b => b.Type == VideoCompositionBlockType.Video && b.Role == VideoCompositionBlockRole.Content))
+            {
+                block.PresenterAutoFit ??= true;
+                block.PresenterBottomAnchored ??= true;
+                block.ShowAiGeneratedCharacter ??= true;
+            }
             return await CreateCompositionCoreAsync(request, org, user, cancellationToken, blocks, trexel.GetContent());
         }
 
@@ -705,6 +711,8 @@ namespace LagoVista.MediaServices.Managers
                     oldBlocks.FirstOrDefault(b => b.Key == block.Key);
                 if (old == null) continue;
                 block.Id = old.Id;
+                if (block.Type == VideoCompositionBlockType.Video && block.Role == VideoCompositionBlockRole.Content)
+                    TrexelVideoCompositionTemplateRefresh.PreservePresenterTimeline(block, old);
                 if (isSlide)
                 {
                     // Generated labels get new IDs during expansion; retain them on
@@ -718,12 +726,7 @@ namespace LagoVista.MediaServices.Managers
             }
             var before = composition.CalculateCurrentInputSha256();
             composition.Blocks = fresh;
-            composition.BackgroundMediaResource = template.BackgroundMediaResource;
-            composition.BackgroundAudioMediaResource = template.BackgroundAudioMediaResource;
-            composition.BackgroundAudioVolume = template.BackgroundAudioVolume;
-            composition.BackgroundAudioFadeInSeconds = template.BackgroundAudioFadeInSeconds;
-            composition.BackgroundAudioFadeOutSeconds = template.BackgroundAudioFadeOutSeconds;
-            composition.LoopBackgroundAudio = template.LoopBackgroundAudio;
+            // Reapplication does not replace composition-specific background or audio.
             composition.SourceCompositionTemplate = template.ToEntityHeader();
             composition.SourceCompositionTemplateVersion = template.Version;
             composition.SourcePresenterTitle = presenterContent.Title;
