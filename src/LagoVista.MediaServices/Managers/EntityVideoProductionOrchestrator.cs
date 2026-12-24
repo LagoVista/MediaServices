@@ -146,11 +146,8 @@ namespace LagoVista.MediaServices.Managers
                 return InvokeResult<EntityVideoProductionWorkspace>.Create(activeWorkspace);
             }
 
-            // Select the Look requested on the VTM (or preserve the prior production binding).
-            // An explicit selection must never silently fall back to the primary Look.
-            var requestedLookId = !String.IsNullOrWhiteSpace(info?.VideoAvatarLookId)
-                ? info.VideoAvatarLookId
-                : production?.VideoAvatarLookId;
+            // The production records what was rendered. Only the composition can pin a Look.
+            var requestedLookId = info?.VideoAvatarLookId;
             var selectedLook = VideoAvatarLookSelection.Resolve(avatar, requestedLookId);
             if (selectedLook == null)
             {
@@ -173,7 +170,7 @@ namespace LagoVista.MediaServices.Managers
                  production.Status?.Value == VideoProductionStatus.Completed) &&
                 production.FinalVideoMediaResource != null &&
                 !String.IsNullOrWhiteSpace(production.FinalVideoMediaResource.Id) &&
-                !VideoAvatarLookSelection.RequiresNewRender(production, info?.VideoAvatarLookId))
+                !VideoAvatarLookSelection.RequiresNewRender(production, selectedLook.Id))
             {
                 production.NotificationRunId = request.RunId;
                 await _videoProductionManager.UpdateVideoProductionAsync(production, org, user).ConfigureAwait(false);

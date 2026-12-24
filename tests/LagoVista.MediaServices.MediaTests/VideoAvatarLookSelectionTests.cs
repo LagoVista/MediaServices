@@ -52,6 +52,23 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void DefaultFollowsChangedPrimaryWhileExplicitLookReusesMatchingRender()
+        {
+            var avatar = MakeAvatar();
+            var existing = new VideoProduction { VideoAvatarLookId = "PRIMARY" };
+            avatar.Looks[0].IsPrimary = false;
+            avatar.Looks[1].IsPrimary = true;
+
+            var current = VideoAvatarLookSelection.Resolve(avatar, null);
+            var pinned = VideoAvatarLookSelection.Resolve(avatar, "PRIMARY");
+
+            Assert.AreEqual("EDITORIAL", current.Id);
+            Assert.IsTrue(VideoAvatarLookSelection.RequiresNewRender(existing, current.Id));
+            Assert.IsFalse(VideoAvatarLookSelection.RequiresNewRender(existing, pinned.Id));
+            Assert.AreEqual("PRIMARY", existing.VideoAvatarLookId);
+        }
+
+        [TestMethod]
         public void SwitchingLooksRequiresNewRenderWithoutDiscardingExistingOutput()
         {
             var existing = new VideoProduction
