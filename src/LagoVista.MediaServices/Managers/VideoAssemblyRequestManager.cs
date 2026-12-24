@@ -177,6 +177,8 @@ namespace LagoVista.MediaServices.Managers
                 return resolveResult.ToInvokeResult<VideoAssemblyPreparationResult>();
             }
 
+            effectiveComposition.CollectTemplateFields();
+
             if (TrexelVideoDisclosurePolicy.AppliesTo(effectiveComposition))
             {
                 // Both the master composition and referenced block templates have
@@ -298,6 +300,11 @@ namespace LagoVista.MediaServices.Managers
                 block.CompositionLabels = (block.CompositionLabels ?? new List<VideoCompositionTextLabel>()).Where(label => label != null).ToList();
                 foreach (var label in block.CompositionLabels)
                     label.Text = ResolveCompositionLabelText(effectiveComposition, label);
+                foreach (var image in block.OverlayImages ?? new List<VideoCompositionBlockImage>())
+                {
+                    image.MediaResource = effectiveComposition.ResolveOverlayImage(image);
+                    image.UseCompositionImage = false;
+                }
             }
             var validationResult = new InvokeResult<VideoAssemblyPreparationResult>();
             validationComposition.Validate(validationResult);
@@ -340,6 +347,8 @@ namespace LagoVista.MediaServices.Managers
                 composition.IsReady = effectiveComposition.IsReady;
             }
             if (refreshedSlides) composition.Blocks = effectiveComposition.Blocks;
+            composition.TemplateValues = effectiveComposition.TemplateValues;
+            composition.TemplateFields = effectiveComposition.TemplateFields;
             composition.CurrentInputSha256 = effectiveComposition.CalculateCurrentInputSha256();
             composition.ExecutionInputSha256 = composition.CurrentInputSha256;
             composition.SetStatus(VideoCompositionStatus.Preparing);
@@ -1214,7 +1223,10 @@ namespace LagoVista.MediaServices.Managers
                 var images = new List<VideoAssemblyImageOverlay>();
                 foreach (var image in block.OverlayImages ?? new List<VideoCompositionBlockImage>())
                 {
-                    var imageResult = await ResolveOptionalAssemblySourceAsync(composition, block, image.MediaResource, "overlay image", org, user, cancellationToken);
+                    var media = composition.ResolveOverlayImage(image);
+                    if (String.IsNullOrWhiteSpace(media?.Id))
+                        return InvokeResult<List<VideoAssemblyBlock>>.FromError($"An overlay image on block '{block.Key}' has no composition image or fallback media resource.");
+                    var imageResult = await ResolveOptionalAssemblySourceAsync(composition, block, media, "overlay image", org, user, cancellationToken);
                     if (!imageResult.Successful)
                     {
                         return imageResult.ToInvokeResult<List<VideoAssemblyBlock>>();
@@ -1289,7 +1301,9 @@ namespace LagoVista.MediaServices.Managers
                     DurationSeconds = effectiveBlockDuration,
                     FadeInSeconds = block.FadeInSeconds,
                     FadeOutSeconds = block.FadeOutSeconds,
-                    Labels = (block.CompositionLabels ?? new List<VideoCompositionTextLabel>()).Select(label => CreateAssemblyLabel(composition, label)).ToList()
+                    Labels = (block.CompositionLabels ?? new List<VideoCompositionTextLabel>())
+                        .Where(label => label != null && (String.IsNullOrWhiteSpace(label.TemplateFieldKey) || !String.IsNullOrWhiteSpace(ResolveCompositionLabelText(composition, label))))
+                        .Select(label => CreateAssemblyLabel(composition, label)).ToList()
                 });
             }
 
@@ -1482,6 +1496,9 @@ namespace LagoVista.MediaServices.Managers
             {
                 return String.Empty;
             }
+
+            if (!String.IsNullOrWhiteSpace(label.TemplateFieldKey))
+                return composition?.ResolveTemplateLabelText(label) ?? label.Text ?? String.Empty;
 
             string boundValue;
 

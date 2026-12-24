@@ -154,7 +154,8 @@ namespace LagoVista.MediaServices.Managers
             var block = new VideoCompositionBlock
             {
                 Key = "block" + Guid.NewGuid().ToId().Value.Substring(0, 6).ToLowerInvariant(),
-                SourceBlockTemplate = template.ToEntityHeader()
+                SourceBlockTemplate = template.ToEntityHeader(),
+                TemplateFields = template.Block.TemplateFields
             };
             return DetailResponse<VideoCompositionBlock>.Create(block);
         }

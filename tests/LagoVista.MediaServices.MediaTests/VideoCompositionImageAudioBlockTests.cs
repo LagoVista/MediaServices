@@ -9,6 +9,43 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public sealed class VideoCompositionImageAudioBlockTests
     {
+        [DataTestMethod]
+        [DataRow(VideoProductionAspectRatio.Landscape16x9)]
+        [DataRow(VideoProductionAspectRatio.Portrait9x16)]
+        public void TemplateFieldsPreserveValuesAndResolveImages(VideoProductionAspectRatio aspect)
+        {
+            var composition = new VideoComposition { AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(aspect) };
+            var first = new VideoCompositionBlock { SortOrder = 0 };
+            first.TemplateFields.Add(new VideoCompositionTemplateField { Key = "headline", Title = "Headline", DefaultValue = "First" });
+            var second = new VideoCompositionBlock { SortOrder = 1 };
+            second.TemplateFields.Add(new VideoCompositionTemplateField { Key = "headline", Title = "Other", DefaultValue = "Second" });
+            second.TemplateFields.Add(new VideoCompositionTemplateField { Key = "details", Title = "Details", DefaultValue = "Independent" });
+            composition.Blocks.Add(second);
+            composition.Blocks.Add(first);
+            composition.CollectTemplateFields();
+            Assert.AreEqual(2, composition.TemplateFields.Count);
+            Assert.AreEqual("Headline", composition.TemplateFields[0].Title);
+            Assert.AreEqual("First", composition.TemplateValues["headline"]);
+            Assert.AreEqual("Independent", composition.TemplateValues["details"]);
+            var label = new VideoCompositionTextLabel { TemplateFieldKey = "headline", Text = "Fallback" };
+            Assert.AreEqual("First", composition.ResolveTemplateLabelText(label));
+            var hash = composition.CalculateCurrentInputSha256();
+            composition.TemplateValues["headline"] = "";
+            Assert.AreNotEqual(hash, composition.CalculateCurrentInputSha256());
+            composition.Blocks.Remove(first);
+            composition.CollectTemplateFields();
+            Assert.AreEqual("", composition.ResolveTemplateLabelText(label));
+            composition = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
+            Assert.AreEqual("", composition.TemplateValues["headline"]);
+            var overlay = new VideoCompositionBlockImage { UseCompositionImage = true, MediaResource = EntityHeader.Create("fallback", "Fallback") };
+            Assert.AreEqual("fallback", composition.ResolveOverlayImage(overlay).Id);
+            composition.Image = EntityHeader.Create("override", "Override");
+            Assert.AreEqual("override", composition.ResolveOverlayImage(overlay).Id);
+            overlay.UseCompositionImage = false;
+            Assert.AreEqual("fallback", composition.ResolveOverlayImage(overlay).Id);
+            Assert.AreEqual("Static", composition.ResolveTemplateLabelText(new VideoCompositionTextLabel { Text = "Static" }));
+        }
+
         [TestMethod]
         public void ImageAudioBlockRequiresImageAndNarrationResources()
         {

@@ -20,10 +20,12 @@ namespace LagoVista.MediaServices.Managers
         private readonly IMediaServicesRepo _mediaRepo;
         private readonly INotificationPublisher _notificationPublisher;
         private readonly ISocialMediaPostCreator _socialMediaPostCreator;
+        private readonly IVideoCompositionBlockTemplateManager _blockTemplates;
 
-        public VideoCompositionManager(IVideoCompositionRepo repo, IMediaServicesRepo mediaRepo, ISocialMediaPostCreator socialMediaPostCreator, ICoreAppServices coreAppServices) : base(coreAppServices)
+        public VideoCompositionManager(IVideoCompositionRepo repo, IMediaServicesRepo mediaRepo, ISocialMediaPostCreator socialMediaPostCreator, ICoreAppServices coreAppServices, IVideoCompositionBlockTemplateManager blockTemplates = null) : base(coreAppServices)
         {
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+            _blockTemplates = blockTemplates;
             _mediaRepo = mediaRepo ?? throw new ArgumentNullException(nameof(mediaRepo));
             _socialMediaPostCreator = socialMediaPostCreator ?? throw new ArgumentNullException(nameof(socialMediaPostCreator));
             _notificationPublisher = coreAppServices?.NotificationPublisher ?? throw new ArgumentNullException(nameof(coreAppServices.NotificationPublisher));
@@ -37,6 +39,7 @@ namespace LagoVista.MediaServices.Managers
 
             await AuthorizeAsync(composition, AuthorizeResult.AuthorizeActions.Create, user, org);
 
+            await CollectTemplateFieldsAsync(composition, org, user);
             await _repo.AddVideoCompositionAsync(composition);
 
             await PublishVideoCompositionUpdatedAsync(composition);
@@ -59,6 +62,19 @@ namespace LagoVista.MediaServices.Managers
                 if (!String.IsNullOrWhiteSpace(persisted.AssemblyState?.EngineeringOperationId))
                     composition.AssemblyState = persisted.AssemblyState;
             }
+
+            composition.TemplateValues = composition.TemplateValues ?? new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
+            if (persisted?.TemplateValues != null)
+                foreach (var value in persisted.TemplateValues)
+                    if (!composition.TemplateValues.ContainsKey(value.Key)) composition.TemplateValues[value.Key] = value.Value;
+            await CollectTemplateFieldsAsync(composition, org, user);
+
+            // Preserve legacy readiness behavior; binding changes make an existing render stale.
+            if (persisted != null && (composition.TemplateValues.Count > 0 || persisted.TemplateValues?.Count > 0 ||
+                composition.Image != null || persisted.Image != null ||
+                composition.Blocks.Any(block => block.OverlayImages?.Any(image => image.UseCompositionImage) == true)) &&
+                !String.Equals(persisted.CalculateCurrentInputSha256(), composition.CalculateCurrentInputSha256(), StringComparison.Ordinal))
+                composition.CurrentInputSha256 = null;
 
             if (composition.OutputMediaResource != null && !String.IsNullOrWhiteSpace(composition.OutputMediaResource.Id) && composition.OutputMediaLibrary != null && !String.IsNullOrWhiteSpace(composition.OutputMediaLibrary.Id))
             {
@@ -94,6 +110,7 @@ namespace LagoVista.MediaServices.Managers
         {
             var composition = await _repo.GetVideoCompositionAsync(id);
             await AuthorizeAsync(composition, AuthorizeResult.AuthorizeActions.Read, user, org);
+            await CollectTemplateFieldsAsync(composition, org, user);
             return composition;
         }
 
@@ -143,6 +160,20 @@ namespace LagoVista.MediaServices.Managers
             await PublishVideoCompositionUpdatedAsync(composition);
 
             return InvokeResult<VideoCompositionSocialMediaPostReference>.Create(reference);
+        }
+
+        private async Task CollectTemplateFieldsAsync(VideoComposition composition, EntityHeader org, EntityHeader user)
+        {
+            if (_blockTemplates != null)
+            {
+                foreach (var block in composition.Blocks ?? new System.Collections.Generic.List<VideoCompositionBlock>())
+                {
+                    if (String.IsNullOrWhiteSpace(block.SourceBlockTemplate?.Id)) continue;
+                    var template = await _blockTemplates.GetVideoCompositionBlockTemplateAsync(block.SourceBlockTemplate.Id, org, user);
+                    if (template?.Block != null) block.TemplateFields = template.Block.TemplateFields;
+                }
+            }
+            composition.CollectTemplateFields();
         }
 
         private static void NormalizeVideoComposition(VideoComposition composition)

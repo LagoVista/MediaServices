@@ -420,6 +420,42 @@ namespace LagoVista.MediaServices.Models
 
         public string CallToAction { get; set; }
 
+        public EntityHeader Image { get; set; }
+        public Dictionary<string, string> TemplateValues { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public List<VideoCompositionTemplateField> TemplateFields { get; set; } = new List<VideoCompositionTemplateField>();
+
+        public void CollectTemplateFields()
+        {
+            TemplateValues = TemplateValues ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            TemplateFields = new List<VideoCompositionTemplateField>();
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var block in (Blocks ?? new List<VideoCompositionBlock>()).OrderBy(block => block.SortOrder))
+            {
+                foreach (var field in block.TemplateFields ?? new List<VideoCompositionTemplateField>())
+                {
+                    if (field == null || String.IsNullOrWhiteSpace(field.Key) || !keys.Add(field.Key)) continue;
+                    TemplateFields.Add(field);
+                    if (!TemplateValues.ContainsKey(field.Key))
+                        TemplateValues[field.Key] = field.DefaultValue ?? String.Empty;
+                }
+            }
+        }
+
+        public string ResolveTemplateLabelText(VideoCompositionTextLabel label)
+        {
+            if (label == null) return String.Empty;
+            if (!String.IsNullOrWhiteSpace(label.TemplateFieldKey) && TemplateValues != null &&
+                TemplateValues.TryGetValue(label.TemplateFieldKey, out var value))
+                return value ?? String.Empty;
+            return label.Text ?? String.Empty;
+        }
+
+        public EntityHeader ResolveOverlayImage(VideoCompositionBlockImage image)
+        {
+            return image?.UseCompositionImage == true && !String.IsNullOrWhiteSpace(Image?.Id)
+                ? Image : image?.MediaResource;
+        }
+
         public VideoCompositionCreativeDirection CreativeDirection
         {
             get { return _creativeDirection ?? (_creativeDirection = new VideoCompositionCreativeDirection()); }
@@ -540,6 +576,11 @@ namespace LagoVista.MediaServices.Models
             content.AppendLine($"title={NormalizeHashValue(Title)}");
             content.AppendLine($"subtitle={NormalizeHashValue(Subtitle)}");
             content.AppendLine($"callToAction={NormalizeHashValue(CallToAction)}");
+            if (!String.IsNullOrWhiteSpace(Image?.Id))
+                content.AppendLine($"compositionImageId={NormalizeHashValue(Image.Id)}");
+            if (TemplateValues != null)
+                foreach (var value in TemplateValues.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                    content.AppendLine($"templateValue={Convert.ToBase64String(Encoding.UTF8.GetBytes(value.Key))}:{Convert.ToBase64String(Encoding.UTF8.GetBytes(value.Value ?? String.Empty))}");
             if (!String.IsNullOrWhiteSpace(VideoDisclosurePolicyVersion))
                 content.AppendLine($"videoDisclosurePolicyVersion={NormalizeHashValue(VideoDisclosurePolicyVersion)}");
 
@@ -592,6 +633,7 @@ namespace LagoVista.MediaServices.Models
                     content.AppendLine($"image[{imageIndex}]");
                     content.AppendLine($"id={NormalizeHashValue(image.Id)}");
                     content.AppendLine($"mediaResourceId={NormalizeHashValue(image.MediaResource?.Id)}");
+                    if (image.UseCompositionImage) content.AppendLine("useCompositionImage=true");
                     content.AppendLine($"scale={NormalizeHashValue(image.Scale)}");
                     content.AppendLine($"positionX={NormalizeHashValue(image.PositionX)}");
                     content.AppendLine($"positionY={NormalizeHashValue(image.PositionY)}");
@@ -612,6 +654,8 @@ namespace LagoVista.MediaServices.Models
                     content.AppendLine($"text={NormalizeHashValue(label.Text)}");
                     if (!String.IsNullOrWhiteSpace(label.BulletIconKey)) content.AppendLine($"icon={NormalizeHashValue(label.BulletIconKey)}");
                     content.AppendLine($"binding={label.Binding}");
+                    if (!String.IsNullOrWhiteSpace(label.TemplateFieldKey))
+                        content.AppendLine($"templateFieldKey={Convert.ToBase64String(Encoding.UTF8.GetBytes(label.TemplateFieldKey))}");
                     content.AppendLine($"x={label.X.ToString(CultureInfo.InvariantCulture)}");
                     content.AppendLine($"y={label.Y.ToString(CultureInfo.InvariantCulture)}");
                     content.AppendLine($"fontSize={label.FontSize.ToString(CultureInfo.InvariantCulture)}");
@@ -871,6 +915,7 @@ namespace LagoVista.MediaServices.Models
         public bool LoopBackgroundAudio { get; set; } = true;
 
         public List<VideoCompositionBlockImage> OverlayImages { get; set; } = new List<VideoCompositionBlockImage>();
+        public List<VideoCompositionTemplateField> TemplateFields { get; set; } = new List<VideoCompositionTemplateField>();
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_PresenterScale, FieldType: FieldTypes.Decimal, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public double PresenterScale { get; set; }
@@ -1046,11 +1091,29 @@ namespace LagoVista.MediaServices.Models
                 result.AddUserError($"Image + Audio block '{Key}' must use a positive duration when an override is supplied.");
             }
 
+            var templateKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var field in TemplateFields ?? new List<VideoCompositionTemplateField>())
+            {
+                if (field == null || String.IsNullOrWhiteSpace(field.Key) || String.IsNullOrWhiteSpace(field.Title))
+                    result.AddUserError($"Template fields on block '{Key}' require a key and display title.");
+                else if (!templateKeys.Add(field.Key))
+                    result.AddUserError($"Template field '{field.Key}' is duplicated on block '{Key}'.");
+            }
             foreach (var label in CompositionLabels ?? new List<VideoCompositionTextLabel>())
             {
                 label.Validate(result, Key);
+                if (!String.IsNullOrWhiteSpace(label.TemplateFieldKey) && !templateKeys.Contains(label.TemplateFieldKey))
+                    result.AddUserError($"Label on block '{Key}' references undeclared field '{label.TemplateFieldKey}'.");
             }
         }
+    }
+
+    public sealed class VideoCompositionTemplateField
+    {
+        public string Key { get; set; }
+        public string Title { get; set; }
+        public string Description { get; set; }
+        public string DefaultValue { get; set; }
     }
 
     public sealed class VideoCompositionBlockImage
@@ -1062,6 +1125,7 @@ namespace LagoVista.MediaServices.Models
 
         public string Id { get; set; }
         public EntityHeader MediaResource { get; set; }
+        public bool UseCompositionImage { get; set; }
         public double Scale { get; set; } = 0.25;
         public double PositionX { get; set; } = 0.5;
         public double PositionY { get; set; } = 0.5;
@@ -1073,7 +1137,7 @@ namespace LagoVista.MediaServices.Models
 
         public void Validate(ValidationResult result, string blockKey)
         {
-            if (MediaResource == null || String.IsNullOrWhiteSpace(MediaResource.Id))
+            if (!UseCompositionImage && (MediaResource == null || String.IsNullOrWhiteSpace(MediaResource.Id)))
             {
                 result.AddUserError($"An image on block '{blockKey}' must reference a media resource.");
             }
@@ -1122,6 +1186,7 @@ namespace LagoVista.MediaServices.Models
         public string Text { get; set; }
 
         public VideoCompositionLabelBinding Binding { get; set; }
+        public string TemplateFieldKey { get; set; }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionTextLabel_X, FieldType: FieldTypes.Integer, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public int X { get; set; }
@@ -1184,7 +1249,7 @@ namespace LagoVista.MediaServices.Models
 
         public void Validate(ValidationResult result, string blockKey)
         {
-            if (String.IsNullOrWhiteSpace(Text))
+            if (String.IsNullOrWhiteSpace(Text) && String.IsNullOrWhiteSpace(TemplateFieldKey))
             {
                 result.AddUserError($"A label on block '{blockKey}' does not contain text.");
             }
