@@ -519,11 +519,13 @@ namespace LagoVista.MediaServices.MediaTests
                 services.SetupGet(value => value.Logger).Returns(Mock.Of<ILogger>());
                 services.SetupGet(value => value.AppConfig).Returns(Mock.Of<IAppConfig>());
                 services.SetupGet(value => value.NotificationPublisher).Returns(Mock.Of<INotificationPublisher>());
+                var cache = new Mock<ICacheProvider>();
+                cache.Setup(value => value.AttemptAcquireLockAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>())).ReturnsAsync(true);
                 Manager = new VideoAssemblyRequestManager(
                     Repo.Object, Media.Object, Mock.Of<IMediaServicesRepo>(), sources.Object,
                     Storage.Object, Requests.Object, Callbacks.Object, Launcher.Object,
                     Mock.Of<IVimeoVideoService>(), Mock.Of<IOrganizationLoaderRepo>(), Mock.Of<ISecureStorage>(),
-                    Mock.Of<IMediaLibraryRepo>(), Mock.Of<ICacheProvider>(), Templates.Object,
+                    Mock.Of<IMediaLibraryRepo>(), cache.Object, Templates.Object,
                     Mock.Of<IVideoCompositionTemplateManager>(), services.Object);
             }
 
