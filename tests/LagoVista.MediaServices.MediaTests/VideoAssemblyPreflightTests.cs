@@ -138,6 +138,58 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [DataTestMethod]
+        [DataRow(1080, 1920, 960)]
+        [DataRow(1920, 1080, 1710)]
+        public void AuthoredMultilineLabelsKeepFontAndUseNativeWrapping(int width, int height, int maxWidth)
+        {
+            var label = new Renderer.VideoAssemblyTextLabel
+            {
+                X = width / 2, Y = height / 2, FontSize = 92, Bold = true,
+                Alignment = Renderer.VideoAssemblyTextAlignment.Center, MaxWidth = maxWidth,
+                Text = "How Your AppTrex\nAccount Works\r\nNo credit card required."
+            };
+            var block = new Renderer.VideoAssemblyBlock { Labels = new List<Renderer.VideoAssemblyTextLabel> { label } };
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            var doc = builder.Build(block, 5, width, height);
+            StringAssert.Contains(doc, @"\b800\fs92\q1");
+            StringAssert.Contains(doc, @"How Your AppTrex\NAccount Works\NNo credit card required.");
+            StringAssert.Contains(doc, $",Default,,{(width - maxWidth) / 2},{width - maxWidth - (width - maxWidth) / 2},0,,");
+            Assert.AreEqual(92, LagoVista.VideoAssembly.AssSubtitleDocumentBuilder.FitFontSize(label, width, width * 2));
+            label.MaxWidth = null;
+            Assert.AreEqual(92, LagoVista.VideoAssembly.AssSubtitleDocumentBuilder.FitFontSize(label, width, width * 2));
+            StringAssert.Contains(builder.Build(block, 5, width, height), @"\fs92\q2");
+        }
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void SameVersionAssemblyPreservesSavedIntroAndClosingLabelLayout(bool portrait)
+        {
+            var saved = Composition(portrait ? VideoProductionAspectRatio.Portrait9x16 : VideoProductionAspectRatio.Landscape16x9);
+            var intro = saved.Blocks[0];
+            intro.Role = VideoCompositionBlockRole.Intro;
+            intro.Id = "intro";
+            intro.CompositionLabels = new List<VideoCompositionTextLabel> {
+                new VideoCompositionTextLabel { Id = "title", Text = "How Your AppTrex\nAccount Works", FontSize = 92, MaxWidth = 960, X = 540, Y = 935 }
+            };
+            var closing = new VideoCompositionBlock { Id = "closing", Role = VideoCompositionBlockRole.CallToAction };
+            closing.CompositionLabels = new List<VideoCompositionTextLabel> {
+                new VideoCompositionTextLabel { Id = "cta", Text = "Get started", FontSize = 71, MaxWidth = 940, X = 540, Y = 1000 }
+            };
+            saved.Blocks.Add(closing);
+            var effective = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(saved));
+            foreach (var block in effective.Blocks)
+                block.CompositionLabels[0].FontSize = 44;
+            var method = typeof(VideoAssemblyRequestManager).GetMethod("PreserveSavedLabelLayout", BindingFlags.NonPublic | BindingFlags.Static);
+            method.Invoke(null, new object[] { effective, saved });
+            Assert.AreEqual(92, effective.Blocks[0].CompositionLabels[0].FontSize);
+            Assert.AreEqual(71, effective.Blocks[1].CompositionLabels[0].FontSize);
+            Assert.AreEqual(intro.CompositionLabels[0].Text, effective.Blocks[0].CompositionLabels[0].Text);
+            Assert.AreEqual(935, effective.Blocks[0].CompositionLabels[0].Y);
+            Assert.AreNotSame(intro.CompositionLabels[0], effective.Blocks[0].CompositionLabels[0]);
+        }
+
+        [DataTestMethod]
         [DataRow(1920, 2000, 86)]
         [DataRow(1080, 1200, 80)]
         [DataRow(1080, 400, 100)]
