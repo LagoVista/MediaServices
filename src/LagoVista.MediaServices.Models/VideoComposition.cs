@@ -858,6 +858,8 @@ namespace LagoVista.MediaServices.Models
                 BlockCount = Blocks?.Count ?? 0,
                 TotalDurationSeconds = CalculateKnownDurationSeconds(),
                 VimeoVideoUrl = VimeoVideoUrl,
+                PublishedTemplateId = PublishedTemplateId,
+                PublishedTemplateVersion = PublishedTemplateVersion,
                 SubmittedUtc = SubmittedUtc,
                 CompletedUtc = CompletedUtc,
                 DefaultLocale = DefaultLocale,
@@ -1416,6 +1418,8 @@ namespace LagoVista.MediaServices.Models
         GetListUrl: "/api/media/videocompositions", SaveUrl: "/api/media/videocomposition", GetUrl: "/api/media/videocomposition/{id}", FactoryUrl: "/api/media/videocomposition/factory", DeleteUrl: "/api/media/videocomposition/{id}")]
     public class VideoCompositionSummary : SummaryData
     {
+        public string PublishedTemplateId { get; set; }
+        public int? PublishedTemplateVersion { get; set; }
         public EntityHeader<VideoCompositionStatus> Status { get; set; }
 
         public EntityHeader<VideoCompositionReviewStatus> ReviewStatus { get; set; } = EntityHeader<VideoCompositionReviewStatus>.Create(VideoCompositionReviewStatus.NotReviewed);

@@ -1,0 +1,46 @@
+using LagoVista.MediaServices.Models;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace LagoVista.MediaServices.MediaTests
+{
+    [TestClass]
+    public class EntityVideoPlanTests
+    {
+        [TestMethod]
+        public void FourDistinctTemplates()
+        {
+            var keys = new System.Collections.Generic.HashSet<string>();
+            foreach (var type in new[] { "VirtualTeamMember", "BusinessCapability" })
+                foreach (var portrait in new[] { false, true })
+                    Assert.IsTrue(keys.Add(EntityVideoPlan.TemplateKey(type, portrait)));
+        }
+
+        [TestMethod]
+        public void VersionChangePreservesCompletionAndReusesFootage()
+        {
+            var c = new VideoComposition { VimeoVideoUrl = "https://vimeo.com/123", PublishedTemplateId = "t", PublishedTemplateVersion = 1 };
+            Assert.IsTrue(EntityVideoPlan.Evaluate(c.VimeoVideoUrl, c, "t", 1, true, true, false).Current);
+            var stale = EntityVideoPlan.Evaluate(c.VimeoVideoUrl, c, "t", 2, true, true, true);
+            Assert.IsTrue(stale.Complete);
+            Assert.IsFalse(stale.Current);
+            Assert.AreEqual(EntityVideoStep.ApplyTemplate, stale.Next);
+            Assert.AreEqual(EntityVideoStep.NeedsPresenter, EntityVideoPlan.Evaluate(c.VimeoVideoUrl, c, "t", 2, false, false, true).Next);
+            Assert.AreEqual(EntityVideoStep.UpdateUrl, EntityVideoPlan.Evaluate(null, c, "t", 1, true, true, false).Next);
+            c.AssembledTemplateId = "t";
+            c.AssembledTemplateVersion = 2;
+            Assert.AreEqual(EntityVideoStep.Publish, EntityVideoPlan.Evaluate(c.VimeoVideoUrl, c, "t", 2, true, true, true).Next);
+            Assert.AreEqual(1, c.PublishedTemplateVersion.Value);
+        }
+
+        [TestMethod]
+        public void ExplicitLookNeverFallsBackToPrimary()
+        {
+            var a = new VideoAvatar();
+            a.Looks.Add(new VideoAvatarLook { Id = "a", IsPrimary = true });
+            a.Looks.Add(new VideoAvatarLook { Id = "b" });
+            Assert.AreEqual("a", EntityVideoPlan.ResolveLook(a, null).Id);
+            Assert.AreEqual("b", EntityVideoPlan.ResolveLook(a, "b").Id);
+            Assert.IsNull(EntityVideoPlan.ResolveLook(a, "missing"));
+        }
+    }
+}

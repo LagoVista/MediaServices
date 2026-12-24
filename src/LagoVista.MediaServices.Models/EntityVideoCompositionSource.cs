@@ -133,6 +133,8 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class EntityVideoCompositionSummary
     {
+        public string PortraitIntroVideoUrl { get; set; }
+        public string LandscapeIntroVideoUrl { get; set; }
         public string Id { get; set; }
 
         public string Name { get; set; }

@@ -52,6 +52,8 @@ namespace LagoVista.MediaServices.CloudRepos
                 Name = document.Name,
                 Key = document.Key,
                 EntityType = document.EntityType,
+                PortraitIntroVideoUrl = document.PortraitIntroVideoUrl,
+                LandscapeIntroVideoUrl = document.LandscapeIntroVideoUrl,
                 VideoCompositionInfo = document.VideoCompositionInfo
             });
 
@@ -111,6 +113,8 @@ namespace LagoVista.MediaServices.CloudRepos
 
         private sealed class EntityVideoCompositionDocument : EntityBase
         {
+            public string PortraitIntroVideoUrl { get; set; }
+            public string LandscapeIntroVideoUrl { get; set; }
             public EntityVideoCompositionInfo VideoCompositionInfo { get; set; }
         }
     }
