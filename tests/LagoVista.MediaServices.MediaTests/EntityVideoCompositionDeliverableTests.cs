@@ -173,13 +173,23 @@ namespace LagoVista.MediaServices.MediaTests
                 SourceCompositionTemplateVersion = 1,
                 SourceContentSha256 = EntityVideoCompositionManager.CalculateSourceContentSha256(content, template, null),
                 SourcePresenterTitle = "Existing presenter",
+                BackgroundMediaResource = EntityHeader.Create("existing-backdrop", "Existing background"),
+                BackgroundAudioMediaResource = EntityHeader.Create("existing-music", "Existing soundtrack"),
+                BackgroundAudioVolume = .2,
+                BackgroundAudioFadeInSeconds = 1,
+                BackgroundAudioFadeOutSeconds = 2,
+                LoopBackgroundAudio = true,
                 Blocks = EntityVideoCompositionManager.ExpandCapabilityScenes(scenes, content, EntityHeader.Create("actual-video", "Presenter"), 9, audio,
                     VideoProductionAspectRatio.Landscape16x9, new VideoCompositionContent { Title = "Existing presenter" })
             };
             var ids = composition.Blocks.Where(b => b.Type == VideoCompositionBlockType.ImageAudio).Select(b => b.Id).ToArray();
             template.Version = 2;
+            template.BackgroundMediaResource = EntityHeader.Create("new-backdrop", "New background");
             template.BackgroundAudioMediaResource = EntityHeader.Create("music", "New music");
             template.BackgroundAudioVolume = .35;
+            template.BackgroundAudioFadeInSeconds = 3;
+            template.BackgroundAudioFadeOutSeconds = 4;
+            template.LoopBackgroundAudio = false;
             presenter.PresenterScale = .8;
             // A referenced block design can change without a master version increment;
             // the current scene resolution is supplied to the same expansion every time.
@@ -194,8 +204,12 @@ namespace LagoVista.MediaServices.MediaTests
             Assert.AreEqual(.8, composition.Blocks[0].PresenterScale);
             Assert.AreEqual("Existing presenter", composition.Blocks[0].CompositionLabels[0].Text);
             Assert.AreEqual("new-ending", composition.Blocks[1].MediaResource.Id);
-            Assert.AreEqual("music", composition.BackgroundAudioMediaResource.Id);
-            Assert.AreEqual(.35, composition.BackgroundAudioVolume);
+            Assert.AreEqual("existing-backdrop", composition.BackgroundMediaResource.Id);
+            Assert.AreEqual("existing-music", composition.BackgroundAudioMediaResource.Id);
+            Assert.AreEqual(.2, composition.BackgroundAudioVolume);
+            Assert.AreEqual(1d, composition.BackgroundAudioFadeInSeconds);
+            Assert.AreEqual(2d, composition.BackgroundAudioFadeOutSeconds);
+            Assert.IsTrue(composition.LoopBackgroundAudio);
             var refreshed = composition.Blocks.Skip(2).ToArray();
             CollectionAssert.AreEqual(ids, refreshed.Select(b => b.Id).ToArray());
             CollectionAssert.AreEqual(new[] { "audio-1", "audio-2" }, refreshed.Select(b => b.AudioMediaResource.Id).ToArray());
