@@ -681,6 +681,7 @@ namespace LagoVista.MediaServices.Managers
 
         public async Task<InvokeResult> ContinueAfterVideoImportAsync(VideoProduction production, CancellationToken cancellationToken = default)
         {
+            EntityVideoWake.Notify();
             if (production == null ||
                 !String.Equals(production.TargetEntityProperty, nameof(EntityVideoCompositionInfo.VideoProduction), StringComparison.Ordinal) ||
                 String.IsNullOrWhiteSpace(production.TargetEntityType) ||

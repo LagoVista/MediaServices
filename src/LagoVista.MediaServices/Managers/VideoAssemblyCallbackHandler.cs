@@ -229,6 +229,7 @@ namespace LagoVista.MediaServices.Managers
 
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY CALLBACK APPLIED] CompositionId={composition.Id}, RequestId={callback.RequestId}, AttemptId={callback.AttemptId}, Sequence={callback.Sequence}, Status={composition.Status?.Value}, RegistrationCompleted={registration.IsCompleted}");
 
+            if (registration.IsCompleted) EntityVideoWake.Notify();
             return InvokeResult<VideoComposition>.Create(composition);
         }
 

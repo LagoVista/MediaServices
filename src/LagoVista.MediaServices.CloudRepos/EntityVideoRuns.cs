@@ -1,0 +1,283 @@
+using Azure;
+using Azure.Data.Tables;
+using LagoVista.CloudStorage.Interfaces;
+using LagoVista.CloudStorage.Repositories;
+using LagoVista.Core;
+using LagoVista.Core.Models;
+using LagoVista.Core.Models.UIMetaData;
+using LagoVista.Core.Validation;
+using LagoVista.MediaServices.Interfaces;
+using LagoVista.MediaServices.Models;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace LagoVista.MediaServices.CloudRepos
+{
+    public sealed class EntityVideoWorker(IServiceScopeFactory scopes, ILogger<EntityVideoWorker> logger) : BackgroundService
+    {
+        protected override async Task ExecuteAsync(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    using var scope = scopes.CreateScope();
+                    await scope.ServiceProvider.GetRequiredService<EntityVideoRuns>().DrainAsync(ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "Entity video queue unavailable"); }
+                await EntityVideoWake.Signal.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            }
+        }
+    }
+
+    public sealed class EntityVideoRuns : IEntityVideoRuns
+    {
+        private readonly IServiceProvider services;
+        private readonly TableClient table;
+        private T Get<T>() where T : notnull => services.GetRequiredService<T>();
+        public EntityVideoRuns(IMediaServicesConnectionSettings settings, IServiceProvider services)
+        {
+            this.services = services;
+            var account = settings.MediaStorageConnection;
+            table = new TableClient(new Uri($"https://{account.AccountId}.table.core.windows.net"), "EntityVideoRuns",
+                new TableSharedKeyCredential(account.AccountId, account.AccessKey));
+        }
+
+        private static EntityVideoRun Read(TableEntity row) => JsonConvert.DeserializeObject<EntityVideoRun>(row.GetString("Data"));
+
+        public async Task<List<EntityVideoRun>> ListAsync(EntityHeader org, CancellationToken ct)
+        {
+            var result = new List<EntityVideoRun>();
+            await table.CreateIfNotExistsAsync(ct);
+            await foreach (var row in table.QueryAsync<TableEntity>(r => r.PartitionKey == org.Id, cancellationToken: ct))
+                result.Add(Read(row));
+            return result;
+        }
+
+        public async Task<InvokeResult<EntityVideoRun>> StartAsync(EntityVideoAction action, EntityHeader org, EntityHeader user, CancellationToken ct)
+        {
+            EntityVideoPlan.TemplateKey(action.EntityType, false);
+            var manager = Get<IEntityVideoCompositionManager>();
+            var source = await manager.GetSourceAsync(action.EntityType, action.EntityId, org, user, ct);
+            if (source == null) return InvokeResult<EntityVideoRun>.FromError("Entity not found.");
+            await Get<Managers.EntityVideoCompositionManager>().AuthorizeProductionAsync(source, org, user);
+            if (action.EntityType == "VirtualTeamMember") action.TrexelId = action.EntityId;
+            await table.CreateIfNotExistsAsync(ct);
+            var key = action.EntityType + "-" + source.Entity.Id;
+            var prior = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, key, cancellationToken: ct);
+            var row = prior.HasValue ? prior.Value : new TableEntity(org.Id, key);
+            if (prior.HasValue && Read(row).Pending) return InvokeResult<EntityVideoRun>.Create(Read(row));
+            var run = new EntityVideoRun { Action = action, RunId = Guid.NewGuid().ToId(), Stage = "Queued" };
+            row["Data"] = JsonConvert.SerializeObject(run);
+            row["Org"] = JsonConvert.SerializeObject(org);
+            row["User"] = JsonConvert.SerializeObject(user);
+            row["Pending"] = true;
+            row["Until"] = DateTimeOffset.UnixEpoch;
+            try
+            {
+                if (prior.HasValue) await table.UpdateEntityAsync(row, row.ETag, TableUpdateMode.Replace, ct);
+                else await table.AddEntityAsync(row, ct);
+            }
+            catch (RequestFailedException ex) when (ex.Status == 409 || ex.Status == 412)
+            {
+                return InvokeResult<EntityVideoRun>.Create(Read((await table.GetEntityAsync<TableEntity>(org.Id, key, cancellationToken: ct)).Value));
+            }
+            EntityVideoWake.Notify();
+            return InvokeResult<EntityVideoRun>.Create(run);
+        }
+
+        internal async Task DrainAsync(CancellationToken ct)
+        {
+            await table.CreateIfNotExistsAsync(ct);
+            var now = DateTimeOffset.UtcNow;
+            await foreach (var row in table.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"Pending eq true and Until le {now}"), cancellationToken: ct))
+            {
+                var run = Read(row);
+                async Task Save(bool claim)
+                {
+                    row["Data"] = JsonConvert.SerializeObject(run);
+                    row["Pending"] = run.Pending;
+                    row["Until"] = claim ? DateTimeOffset.UtcNow.AddMinutes(10) : DateTimeOffset.UnixEpoch;
+                    var response = await table.UpdateEntityAsync(row, row.ETag, TableUpdateMode.Replace, ct);
+                    row.ETag = response.Headers.ETag.Value;
+                }
+                try { await Save(true); }
+                catch (RequestFailedException ex) when (ex.Status == 412) { continue; }
+                try
+                {
+                    await Advance(run, JsonConvert.DeserializeObject<EntityHeader>(row.GetString("Org")),
+                        JsonConvert.DeserializeObject<EntityHeader>(row.GetString("User")), () => Save(true), ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    run.Stage = "Failed";
+                    run.Error = ex is InvalidOperationException ? ex.Message : "Check video production logs for run " + run.RunId;
+                    Get<ILogger<EntityVideoRuns>>().LogError(ex, "Video run {RunId} failed", run.RunId);
+                }
+                await Save(false);
+            }
+        }
+
+        private static T Require<T>(InvokeResult<T> result)
+        {
+            if (!result.Successful) throw new InvalidOperationException(result.Errors.First().Message);
+            return result.Result;
+        }
+
+        private async Task Advance(EntityVideoRun run, EntityHeader org, EntityHeader user, Func<Task> checkpoint, CancellationToken ct)
+        {
+            var a = run.Action;
+            var manager = Get<IEntityVideoCompositionManager>();
+            var source = await manager.GetSourceAsync(a.EntityType, a.EntityId, org, user, ct);
+            await Get<Managers.EntityVideoCompositionManager>().AuthorizeProductionAsync(source, org, user);
+            var info = source.Source.VideoCompositionInfo;
+            bool cap = a.EntityType == "BusinessCapability";
+            var orientation = run.Portrait ? "portrait" : "landscape";
+            var property = run.Portrait ? "PortraitIntroVideoUrl" : "LandscapeIntroVideoUrl";
+            var url = source.Entity.GetType().GetProperty(property)?.GetValue(source.Entity) as string;
+            var key = EntityVideoPlan.TemplateKey(a.EntityType, run.Portrait);
+            var templates = await Get<IVideoCompositionTemplateManager>().GetVideoCompositionTemplatesForOrgAsync(org, user, new ListRequest { PageIndex = 1, PageSize = 500 });
+            var master = templates.Model.SingleOrDefault(t => t.Key == key && t.IsActive)
+                ?? throw new InvalidOperationException("Active template missing: " + key);
+            var binding = info.Deliverables?.LastOrDefault(d => cap
+                ? d.Key?.StartsWith("capability-" + orientation + "-", StringComparison.OrdinalIgnoreCase) == true
+                : run.Portrait && d.Key == "portrait");
+            var primary = !cap && !run.Portrait;
+            run.DeliverableId ??= binding?.Id ?? Guid.NewGuid().ToId().Value;
+            if (!run.Portrait) run.LandscapeId = run.DeliverableId;
+            var deliverableKey = cap ? binding?.Key ?? "capability-" + orientation + "-" + run.DeliverableId : run.Portrait ? "portrait" : null;
+            run.CompositionId ??= (primary ? info.Composition : binding?.Composition)?.Id;
+            run.ProductionId ??= (primary ? info.VideoProduction : binding?.VideoProduction)?.Id;
+            var c = run.CompositionId == null ? null : await Get<IVideoCompositionManager>().GetVideoCompositionAsync(run.CompositionId, org, user);
+            if (run.Stage == "Submitting assembly" || run.Stage == "Submitting publication")
+            {
+                if (c?.AssemblyState?.AttemptId == null || c.AssemblyState.AttemptId == run.AttemptId)
+                    throw new InvalidOperationException("Submission interrupted. Check the workbench before resuming.");
+                run.AttemptId = c.AssemblyState.AttemptId;
+                run.Stage = "Waiting for processor";
+            }
+            if (run.Stage == "Waiting for processor")
+            {
+                if (c?.AssemblyState?.AttemptId != run.AttemptId) throw new InvalidOperationException("Processor attempt changed.");
+                if (c.AssemblyState.Stage == VideoCompositionAssemblyStage.Failed) throw new InvalidOperationException("Processor failed. Check attempt " + run.AttemptId);
+                if (c.AssemblyState.Stage != VideoCompositionAssemblyStage.Completed) return;
+            }
+            var productions = Get<IVideoProductionManager>();
+            var p = run.ProductionId == null ? null : await productions.GetVideoProductionAsync(run.ProductionId, org, user);
+            if (run.Stage == "Submitting presenter" && (p == null || p.Status?.Value == VideoProductionStatus.Failed))
+                throw new InvalidOperationException("Presenter submission interrupted. Check provider status before resuming.");
+            if (c?.IsPublishedTemplateCurrent(master.Id, master.Version) != true && p != null && p.FinalVideoMediaResource?.Id == null && p.Status?.Value != VideoProductionStatus.Failed)
+            {
+                run.Stage = "Waiting for presenter";
+                Require(await productions.RefreshVideoProductionStatusAsync(p.Id, org, user));
+                return;
+            }
+            if (p?.Status?.Value == VideoProductionStatus.Failed && run.Stage != "Queued")
+                throw new InvalidOperationException("Presenter failed. Review the video workbench.");
+            var plan = EntityVideoPlan.Evaluate(url, c, master.Id, master.Version, p?.FinalVideoMediaResource?.Id != null,
+                c?.OutputMediaResource?.Id != null, a.TemplatesOnly);
+            if (plan.Next == EntityVideoStep.NeedsPresenter) throw new InvalidOperationException("No reusable presenter. Use Complete Now.");
+            if (plan.Next == EntityVideoStep.UpdateUrl || plan.Next == EntityVideoStep.Done)
+            {
+                if (plan.Next == EntityVideoStep.UpdateUrl)
+                {
+                    if (!Uri.TryCreate(c.VimeoVideoUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+                        throw new InvalidOperationException("Publication has no valid Vimeo URL.");
+                    var patch = await Get<IEntityUtilsRepository>().PatchEntityFieldsAsync(a.EntityId,
+                        new Dictionary<string, JToken> { [property] = new JValue(c.VimeoVideoUrl) }, user, ct);
+                    if (!patch.Successful) throw new InvalidOperationException(patch.Errors.First().Message);
+                }
+                if (run.Portrait) { run.Stage = "Completed"; return; }
+                run.Portrait = true;
+                run.DeliverableId = run.AttemptId = run.ProductionId = run.CompositionId = null;
+                run.Stage = "Queued";
+                EntityVideoWake.Notify();
+                return;
+            }
+            if (run.Stage == "Waiting for processor" && plan.Next == EntityVideoStep.Assemble)
+                throw new InvalidOperationException("Assembly completed without matching template provenance.");
+            if (plan.Next == EntityVideoStep.Assemble || plan.Next == EntityVideoStep.Publish)
+            {
+                var assemble = plan.Next == EntityVideoStep.Assemble;
+                run.Stage = assemble ? "Submitting assembly" : "Submitting publication";
+                run.AttemptId = c.AssemblyState?.AttemptId;
+                await checkpoint();
+                var processor = Get<IVideoAssemblyRequestManager>();
+                var job = Require(assemble ? await processor.PrepareAssemblyRequestAsync(c.Id, 3, org, user, ct)
+                    : await processor.PrepareVimeoPublishRequestAsync(c.Id, org, user, ct));
+                run.AttemptId = job.Composition.AssemblyState.AttemptId;
+                run.Stage = "Waiting for processor";
+                return;
+            }
+
+            var trexel = cap ? await manager.GetSourceAsync("VirtualTeamMember", a.TrexelId, org, user, ct) : source;
+            if (trexel == null) throw new InvalidOperationException("Select the associated Trexel.");
+            var member = JObject.FromObject(trexel.Entity, JsonSerializer.Create(new JsonSerializerSettings()));
+            if (cap && member["BusinessCapabilities"]?.Any(t => (string)t["Id"] == a.EntityId) != true)
+                throw new InvalidOperationException("Trexel is not associated with this capability.");
+            var selection = trexel.Source.VideoCompositionInfo;
+            var avatarId = (string)member["VideoAvatar"]?["Id"] ?? selection.VideoAvatar?.Id;
+            var avatar = await Get<IVideoAvatarManager>().GetVideoAvatarAsync(avatarId, org, user);
+            var look = EntityVideoPlan.ResolveLook(avatar, selection.VideoAvatarLookId);
+            if (look == null || look.Status?.Value != VideoAvatarStatus.Ready || String.IsNullOrWhiteSpace(look.ProviderAvatarId)) throw new InvalidOperationException("Resolve the presenter look in Trexel Videos.");
+            var orchestrator = Get<IEntityVideoProductionOrchestrator>();
+            if (plan.Next == EntityVideoStep.PreparePresenter)
+            {
+                if (cap && binding != null)
+                {
+                    run.DeliverableId = Guid.NewGuid().ToId().Value;
+                    if (!run.Portrait) run.LandscapeId = run.DeliverableId;
+                    deliverableKey = "capability-" + orientation + "-" + run.DeliverableId;
+                    run.CompositionId = run.ProductionId = null;
+                }
+                if (!run.Portrait && a.ConfirmedLookId != look.Id)
+                    throw new InvalidOperationException("Confirm the normalized presenter look before rendering.");
+                var request = new PrepareEntityVideoProductionRequest {
+                    EntityType = a.EntityType, EntityId = a.EntityId, VideoAvatarId = avatarId,
+                    TrexelId = a.TrexelId, DeliverableKey = deliverableKey, DeliverableId = run.DeliverableId,
+                    Orientation = orientation, DeliverableName = source.Entity.Name + " " + orientation,
+                    Locale = binding?.Locale ?? "en-US", RunId = run.RunId, ReuseLandscapePresenter = run.Portrait,
+                    ReusedPresenterDeliverableId = cap && run.Portrait ? run.LandscapeId : null
+                };
+                run.Stage = "Submitting presenter";
+                await checkpoint();
+                var workspace = Require(cap ? await manager.PrepareCapabilityProductionAsync(request, org, user, ct)
+                    : await orchestrator.PrepareAsync(request, org, user, ct));
+                run.ProductionId = workspace.VideoProduction?.Id;
+                run.Stage = "Waiting for presenter";
+            }
+            else
+            {
+                run.Stage = "Applying template";
+                await checkpoint();
+                if (cap)
+                {
+                    var request = new CreateEntityVideoCompositionRequest {
+                        EntityType = a.EntityType, EntityId = a.EntityId, VideoAvatarId = avatarId, TrexelId = a.TrexelId,
+                        DeliverableId = run.DeliverableId, DeliverableKey = deliverableKey, DeliverableName = binding?.Name,
+                        Locale = binding?.Locale ?? "en-US", CompositionTemplateId = master.Id, SourceEntityProperty = "VideoPresentation"
+                    };
+                    run.CompositionId = Require(await manager.CreateCapabilityCompositionAsync(request, org, user, ct)).Id;
+                }
+                else
+                {
+                    var request = new CreateEntityVideoCompositionFromProductionRequest {
+                        EntityType = a.EntityType, EntityId = a.EntityId, VideoAvatarId = avatarId,
+                        DeliverableKey = deliverableKey, RunId = run.RunId, CompositionTemplateId = master.Id
+                    };
+                    run.CompositionId = Require(await orchestrator.CreateCompositionAsync(request, org, user, ct)).Composition.Id;
+                }
+                run.Stage = "Composition ready";
+            }
+            EntityVideoWake.Notify();
+        }
+    }
+}

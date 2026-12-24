@@ -6,6 +6,8 @@
     <PackageReference Include="LagoVista.UserAdmin" />
     <PackageReference Include="LagoVista.Core.Configuration" />
     <PackageReference Include="LagoVista.CloudStorage" />
+    <PackageReference Include="Azure.Data.Tables" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="KubernetesClient" />
   </ItemGroup>
   <ItemGroup>

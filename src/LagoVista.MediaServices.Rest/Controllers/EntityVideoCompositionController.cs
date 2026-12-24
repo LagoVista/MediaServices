@@ -18,6 +18,16 @@ namespace LagoVista.MediaServices.Rest.Controllers
     [ConfirmedUser]
     public class EntityVideoCompositionController : LagoVistaBaseController
     {
+        [Authorize]
+        [HttpPost("/api/media/entityvideorun")]
+        public Task<InvokeResult<EntityVideoRun>> StartVideoRunAsync([FromBody] EntityVideoAction action, [FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
+            => runs.StartAsync(action, OrgEntityHeader, UserEntityHeader, ct);
+
+        [Authorize]
+        [HttpGet("/api/media/entityvideoruns")]
+        public async Task<ListResponse<EntityVideoRun>> GetVideoRunsAsync([FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
+            => ListResponse<EntityVideoRun>.Create(GetListRequestFromHeader(), await runs.ListAsync(OrgEntityHeader, ct));
+
         private readonly IEntityVideoCompositionManager _manager;
         private readonly IEntityVideoProductionOrchestrator _productionOrchestrator;
 

@@ -45,6 +45,11 @@ namespace LagoVista.MediaServices.Managers
             _mediaServicesManager = mediaServicesManager ?? throw new ArgumentNullException(nameof(mediaServicesManager));
         }
 
+        public async Task AuthorizeProductionAsync(EntityVideoCompositionSource source, EntityHeader org, EntityHeader user)
+        {
+            await AuthorizeAsync(source.Entity, AuthorizeResult.AuthorizeActions.Update, user, org);
+        }
+
         public async Task<ListResponse<EntityVideoCompositionSummary>> GetSourcesAsync(string entityType, EntityHeader org, EntityHeader user, ListRequest listRequest, CancellationToken cancellationToken = default)
         {
             var modelType = ResolveSourceType(entityType);

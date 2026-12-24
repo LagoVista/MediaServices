@@ -22,6 +22,9 @@ namespace LagoVista.MediaServices.CloudRepos
                 .Index(x => x.EntityType)
                 .Index(x => x.Name));
 
+            services.AddTransient<EntityVideoRuns>();
+            services.AddTransient<IEntityVideoRuns, EntityVideoRuns>();
+            services.AddHostedService<EntityVideoWorker>();
             services.AddTransient<IMediaServicesRepo, MediaServicesRepo>();
             services.AddTransient<IVideoProcessorStorageUrlService, VideoProcessorStorageUrlService>();
             services.AddTransient<IVideoProcessorRequestStore, VideoProcessorRequestStore>();
