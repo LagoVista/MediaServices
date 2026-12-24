@@ -7,6 +7,29 @@ namespace LagoVista.MediaServices.MediaTests
     public class EntityVideoPlanTests
     {
         [TestMethod]
+        public void RestartRetainsAttemptAndOrientation()
+        {
+            var run = new EntityVideoRun { Stage = "Waiting for processor", AttemptId = "abc", Portrait = true,
+                ProductionId = "p", CompositionId = "c", Action = new EntityVideoAction { TemplatesOnly = true } };
+            var restored = Newtonsoft.Json.JsonConvert.DeserializeObject<EntityVideoRun>(Newtonsoft.Json.JsonConvert.SerializeObject(run));
+            Assert.IsTrue(restored.Pending && restored.Portrait && restored.Action.TemplatesOnly);
+            Assert.AreEqual("abc", restored.AttemptId);
+            Assert.AreEqual("p", restored.ProductionId);
+            Assert.AreEqual("c", restored.CompositionId);
+            restored.Stage = "Failed";
+            Assert.IsFalse(restored.Pending);
+            restored.Stage = "Completed";
+            Assert.IsFalse(restored.Pending);
+        }
+
+        [TestMethod]
+        public void MissingOrientationDoesNotCreatePaidWorkInTemplateMode()
+        {
+            Assert.AreEqual(EntityVideoStep.Done, EntityVideoPlan.Evaluate(null, null, "portrait", 1, false, false, true).Next);
+            Assert.AreEqual(EntityVideoStep.PreparePresenter, EntityVideoPlan.Evaluate(null, null, "portrait", 1, false, false, false).Next);
+        }
+
+        [TestMethod]
         public void FourDistinctTemplates()
         {
             var keys = new System.Collections.Generic.HashSet<string>();

@@ -76,6 +76,7 @@ namespace LagoVista.MediaServices.CloudRepos
             var row = prior.HasValue ? prior.Value : new TableEntity(org.Id, key);
             if (prior.HasValue && Read(row).Pending) return InvokeResult<EntityVideoRun>.Create(Read(row));
             var run = new EntityVideoRun { Action = action, RunId = Guid.NewGuid().ToId(), Stage = "Queued" };
+            action.EntityId = source.Entity.Id;
             row["Data"] = JsonConvert.SerializeObject(run);
             row["Org"] = JsonConvert.SerializeObject(org);
             row["User"] = JsonConvert.SerializeObject(user);
@@ -166,9 +167,16 @@ namespace LagoVista.MediaServices.CloudRepos
             }
             if (run.Stage == "Waiting for processor")
             {
-                if (c?.AssemblyState?.AttemptId != run.AttemptId) throw new InvalidOperationException("Processor attempt changed.");
+                if (c?.AssemblyState?.AttemptId == null || c.AssemblyState.AttemptId != run.AttemptId) throw new InvalidOperationException("Processor attempt changed.");
                 if (c.AssemblyState.Stage == VideoCompositionAssemblyStage.Failed) throw new InvalidOperationException("Processor failed. Check attempt " + run.AttemptId);
                 if (c.AssemblyState.Stage != VideoCompositionAssemblyStage.Completed) return;
+            }
+            if (c?.AssemblyState != null && c.AssemblyState.Stage != VideoCompositionAssemblyStage.None &&
+                c.AssemblyState.Stage != VideoCompositionAssemblyStage.Completed && c.AssemblyState.Stage != VideoCompositionAssemblyStage.Failed)
+            {
+                run.Stage = "Waiting for processor";
+                run.AttemptId = c.AssemblyState.AttemptId;
+                return;
             }
             var productions = Get<IVideoProductionManager>();
             var p = run.ProductionId == null ? null : await productions.GetVideoProductionAsync(run.ProductionId, org, user);
@@ -183,7 +191,9 @@ namespace LagoVista.MediaServices.CloudRepos
             if (p?.Status?.Value == VideoProductionStatus.Failed && run.Stage != "Queued")
                 throw new InvalidOperationException("Presenter failed. Review the video workbench.");
             var plan = EntityVideoPlan.Evaluate(url, c, master.Id, master.Version, p?.FinalVideoMediaResource?.Id != null,
-                c?.OutputMediaResource?.Id != null, a.TemplatesOnly);
+                c?.OutputMediaResource?.Id != null && c.IsCurrent, a.TemplatesOnly);
+            if (run.Stage == "Composition ready" && plan.Next == EntityVideoStep.ApplyTemplate)
+                throw new InvalidOperationException("The applied template does not match the active master.");
             if (plan.Next == EntityVideoStep.NeedsPresenter) throw new InvalidOperationException("No reusable presenter. Use Complete Now.");
             if (plan.Next == EntityVideoStep.UpdateUrl || plan.Next == EntityVideoStep.Done)
             {
@@ -231,6 +241,8 @@ namespace LagoVista.MediaServices.CloudRepos
             var orchestrator = Get<IEntityVideoProductionOrchestrator>();
             if (plan.Next == EntityVideoStep.PreparePresenter)
             {
+                if (run.Stage == "Waiting for presenter" && p == null)
+                    throw new InvalidOperationException("No presenter job was linked. Review the workbench before resuming.");
                 if (cap && binding != null)
                 {
                     run.DeliverableId = Guid.NewGuid().ToId().Value;
