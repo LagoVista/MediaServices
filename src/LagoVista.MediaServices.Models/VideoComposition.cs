@@ -474,6 +474,49 @@ namespace LagoVista.MediaServices.Models
 
         public int SourceCompositionTemplateVersion { get; set; }
 
+        // The editor's applied template is independent of the assembled and published output.
+        // Nullable versions intentionally leave legacy output provenance unknown.
+        public string ExecutionTemplateId { get; set; }
+        public int? ExecutionTemplateVersion { get; set; }
+        public string AssembledTemplateId { get; set; }
+        public int? AssembledTemplateVersion { get; set; }
+        public string PublishedTemplateId { get; set; }
+        public int? PublishedTemplateVersion { get; set; }
+
+        public void CaptureAssemblyTemplate()
+        {
+            ExecutionTemplateId = SourceCompositionTemplate?.Id;
+            ExecutionTemplateVersion = String.IsNullOrWhiteSpace(ExecutionTemplateId) ? (int?)null : SourceCompositionTemplateVersion;
+        }
+
+        public void CapturePublicationTemplate()
+        {
+            ExecutionTemplateId = AssembledTemplateId;
+            ExecutionTemplateVersion = AssembledTemplateVersion;
+        }
+
+        public void RecordCompletedTemplate(bool publication)
+        {
+            if (publication)
+            {
+                PublishedTemplateId = ExecutionTemplateId;
+                PublishedTemplateVersion = ExecutionTemplateVersion;
+            }
+            else
+            {
+                AssembledTemplateId = ExecutionTemplateId;
+                AssembledTemplateVersion = ExecutionTemplateVersion;
+            }
+        }
+
+        public bool IsPublishedTemplateCurrent(string templateId, int version)
+        {
+            return !String.IsNullOrWhiteSpace(VimeoVideoUrl) &&
+                !String.IsNullOrWhiteSpace(templateId) &&
+                String.Equals(PublishedTemplateId, templateId, StringComparison.OrdinalIgnoreCase) &&
+                PublishedTemplateVersion.HasValue && PublishedTemplateVersion.Value == version;
+        }
+
         // Auditable policy version applied to Trexel advertisement render labels.
         public string VideoDisclosurePolicyVersion { get; set; }
 

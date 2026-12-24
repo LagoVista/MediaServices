@@ -59,6 +59,12 @@ namespace LagoVista.MediaServices.Managers
             if (persisted != null)
             {
                 composition.AssemblyHistory = persisted.AssemblyHistory;
+                composition.ExecutionTemplateId = persisted.ExecutionTemplateId;
+                composition.ExecutionTemplateVersion = persisted.ExecutionTemplateVersion;
+                composition.AssembledTemplateId = persisted.AssembledTemplateId;
+                composition.AssembledTemplateVersion = persisted.AssembledTemplateVersion;
+                composition.PublishedTemplateId = persisted.PublishedTemplateId;
+                composition.PublishedTemplateVersion = persisted.PublishedTemplateVersion;
                 if (!String.IsNullOrWhiteSpace(persisted.AssemblyState?.EngineeringOperationId))
                     composition.AssemblyState = persisted.AssemblyState;
             }

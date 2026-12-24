@@ -351,6 +351,7 @@ namespace LagoVista.MediaServices.Managers
             composition.TemplateFields = effectiveComposition.TemplateFields;
             composition.CurrentInputSha256 = effectiveComposition.CalculateCurrentInputSha256();
             composition.ExecutionInputSha256 = composition.CurrentInputSha256;
+            composition.CaptureAssemblyTemplate();
             composition.SetStatus(VideoCompositionStatus.Preparing);
             composition.AssemblyState = composition.AssemblyState ?? new VideoCompositionAssemblyState();
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
@@ -809,6 +810,7 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyState.EngineeringOperationId = operationId;
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
+            composition.CapturePublicationTemplate();
             await StartOperationAsync(composition, requestId, attemptId, operationId, "publish", publishedMediaResource.Id, cancellationToken);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
@@ -962,7 +964,7 @@ namespace LagoVista.MediaServices.Managers
 
             composition.VimeoVideoUri = videoUri;
             composition.VimeoVideoId = videoId;
-            composition.VimeoVideoUrl = uploadResult.Result.Link;
+            // Keep the last successful publication URL until the completion callback.
             composition.SetStatus(VideoCompositionStatus.ProcessingAtVimeo);
             composition.AssemblyState = composition.AssemblyState ?? new VideoCompositionAssemblyState();
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.UploadingToVimeo;

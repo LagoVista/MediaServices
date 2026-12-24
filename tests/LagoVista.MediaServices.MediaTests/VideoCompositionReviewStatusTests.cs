@@ -39,6 +39,40 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void PublishedTemplateTracksCompletedOutputNotEditor()
+        {
+            var composition = new VideoComposition
+            {
+                SourceCompositionTemplate = new EntityHeader { Id = "template" },
+                SourceCompositionTemplateVersion = 1
+            };
+            composition.CaptureAssemblyTemplate();
+            composition.SourceCompositionTemplateVersion = 2;
+            composition.RecordCompletedTemplate(false);
+            composition.CapturePublicationTemplate();
+            composition.RecordCompletedTemplate(true);
+            composition.VimeoVideoUrl = "https://vimeo.com/123";
+            Assert.IsTrue(composition.IsPublishedTemplateCurrent("template", 1));
+            Assert.IsFalse(composition.IsPublishedTemplateCurrent("template", 2));
+            composition.CaptureAssemblyTemplate();
+            composition.RecordCompletedTemplate(false);
+            composition.CapturePublicationTemplate();
+            // A pending or failed replacement must not change the published version.
+            Assert.IsTrue(composition.IsPublishedTemplateCurrent("template", 1));
+            composition.RecordCompletedTemplate(true);
+            Assert.IsTrue(composition.IsPublishedTemplateCurrent("template", 2));
+            var restored = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
+            Assert.IsTrue(restored.IsPublishedTemplateCurrent("template", 2));
+        }
+
+        [TestMethod]
+        public void LegacyPublicationDoesNotClaimUnknownTemplateVersion()
+        {
+            var composition = new VideoComposition { VimeoVideoUrl = "https://vimeo.com/123" };
+            Assert.IsFalse(composition.IsPublishedTemplateCurrent("template", 1));
+        }
+
+        [TestMethod]
         public void MissingReviewStatusInSummaryDefaultsToNotReviewed()
         {
             var composition = new VideoComposition { ReviewStatus = null };

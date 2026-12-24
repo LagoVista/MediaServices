@@ -175,6 +175,7 @@ namespace LagoVista.MediaServices.Managers
                         await _billingEventRecorder.RecordUsageAsync( BillingEventType.VideoAssembly, completedVideoOutput.DurationSeconds.Value, $"Video Composition Assembly, {composition.Name}, Duration: {completedVideoOutput.DurationSeconds.Value}", composition.OwnerOrganization, composition.LastUpdatedBy);
                     }
 
+                    composition.RecordCompletedTemplate(isVimeoPublish);
                     composition.OutputInputSha256 = composition.ExecutionInputSha256;
                     composition.IsReady = true;
                     composition.CompletedUtc = UtcTimestamp.Now;
@@ -424,6 +425,7 @@ namespace LagoVista.MediaServices.Managers
 
             composition.VimeoVideoUri = videoOutput.ExternalUri;
             composition.VimeoVideoId = videoOutput.ExternalId;
+            composition.VimeoVideoUrl = publication.ExternalUrl;
 
             await _mediaServicesRepo.UpdateMediaResourceRecordAsync(mediaResource);
 
