@@ -556,39 +556,71 @@ namespace LagoVista.MediaServices.MediaTests
             var defaultId = "33333333333333333333333333333333";
             composition.BackgroundMediaResource = EntityHeader.Create(defaultId, "Default");
             local.BackgroundMediaResource = EntityHeader.Create(localId, "Local");
+            var localAudioId = "44444444444444444444444444444444";
+            var templateAudioId = "55555555555555555555555555555555";
+            local.BackgroundAudioMediaResource = EntityHeader.Create(localAudioId, "Local audio");
+            local.BackgroundAudioVolume = 0.37;
+            local.BackgroundAudioFadeInSeconds = 0.3;
+            local.BackgroundAudioFadeOutSeconds = 0.7;
+            local.LoopBackgroundAudio = false;
+            local.ShowAiGeneratedCharacter = false;
+            local.CompositionLabels.Add(new VideoCompositionTextLabel
+            { Text = "AI Generated Character", X = 123, Y = 456, FontSize = 42 });
             var template = new VideoCompositionBlock
             {
                 Type = VideoCompositionBlockType.Video,
                 Role = VideoCompositionBlockRole.Content,
-                BackgroundMediaResource = EntityHeader.Create(templateId, "Template")
+                BackgroundMediaResource = EntityHeader.Create(templateId, "Template"),
+                BackgroundAudioMediaResource = EntityHeader.Create(templateAudioId, "Template audio"),
+                BackgroundAudioVolume = 0.2,
+                ShowAiGeneratedCharacter = true
             };
             var fixture = new Fixture(composition);
             fixture.Templates.Setup(manager => manager.GetVideoCompositionBlockTemplateAsync(TemplateId, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
                 .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
-            foreach (var id in new[] { localId, templateId, defaultId, MediaId })
+            foreach (var id in new[] { localId, templateId, defaultId, MediaId, localAudioId, templateAudioId })
             {
                 fixture.Media.Setup(manager => manager.GetMediaResourceRecordAsync(id, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
-                    .ReturnsAsync(new MediaResource { Id = id, Name = id, MimeType = id == MediaId ? "video/mp4" : "image/png", OwnerOrganization = Org, Status = EntityHeader<MediaResourceStatus>.Create(MediaResourceStatus.Ready) });
+                    .ReturnsAsync(new MediaResource { Id = id, Name = id, MimeType = id == MediaId ? "video/mp4" : id == localAudioId || id == templateAudioId ? "audio/mpeg" : "image/png", OwnerOrganization = Org, Status = EntityHeader<MediaResourceStatus>.Create(MediaResourceStatus.Ready) });
             }
             fixture.Sources.Setup(resolver => resolver.ResolveAsync(It.IsAny<MediaResource>(), OrgId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((MediaResource media, string org, CancellationToken token) => InvokeResult<VideoAssemblySource>.Create(new VideoAssemblySource
                 { Url = "https://example.com/" + media.Id, FileName = media.Id, ContentType = media.MimeType }));
             var resolve = typeof(VideoAssemblyRequestManager).GetMethod("ResolveReferencedBlocksAsync", BindingFlags.NonPublic | BindingFlags.Instance);
             var build = typeof(VideoAssemblyRequestManager).GetMethod("CreateAssemblyBlocksAsync", BindingFlags.NonPublic | BindingFlags.Instance);
-            async Task Check(string expected)
+            async Task Check(string expected, string expectedAudio, double volume)
             {
                 var copy = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
                 var resolved = await (Task<InvokeResult>)resolve.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None });
                 Assert.IsTrue(resolved.Successful);
+                TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
+                TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
                 var blocks = await (Task<InvokeResult<List<VideoAssemblyBlock>>>)build.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None });
                 Assert.IsTrue(blocks.Successful);
-                Assert.AreEqual("https://example.com/" + expected, blocks.Result.Single().Background.Url);
+                var worker = blocks.Result.Single();
+                Assert.AreEqual("https://example.com/" + expected, worker.Background.Url);
+                Assert.AreEqual("https://example.com/" + expectedAudio, worker.BackgroundAudio.Source.Url);
+                Assert.AreEqual(volume, worker.BackgroundAudio.Volume, 0.001);
+                if (expectedAudio == localAudioId)
+                {
+                    Assert.AreEqual(0.3, worker.BackgroundAudio.FadeInSeconds, 0.001);
+                    Assert.AreEqual(0.7, worker.BackgroundAudio.FadeOutSeconds, 0.001);
+                    Assert.IsFalse(worker.BackgroundAudio.Loop);
+                }
+                Assert.AreEqual("https://example.com/" + MediaId, worker.Source.Url);
+                Assert.AreEqual(5d, worker.DurationSeconds.Value, 0.001);
+                var label = worker.Labels.Single(l => l.Text == "AI Generated Character");
+                Assert.AreEqual(123, label.X);
+                Assert.AreEqual(456, label.Y);
+                Assert.AreEqual(42, label.FontSize);
             }
-            await Check(localId);
+            await Check(localId, localAudioId, 0.37);
             local.BackgroundMediaResource = null;
-            await Check(templateId);
+            local.BackgroundAudioMediaResource = null;
+            local.ShowAiGeneratedCharacter = true; // A manually styled label must not be duplicated.
+            await Check(templateId, templateAudioId, 0.2);
             template.BackgroundMediaResource = null;
-            await Check(defaultId);
+            await Check(defaultId, templateAudioId, 0.2);
             Assert.IsNull(local.BackgroundMediaResource);
             fixture.VerifyNoWrites();
         }

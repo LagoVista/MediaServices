@@ -24,16 +24,26 @@ namespace LagoVista.MediaServices.Managers
         public const string GenericPresenterIdentitySlot = "A17E0000000000000000000000000004";
         public const string GenericPresenterIdentity = "AI Generated Character";
 
+        internal static bool IsCustomPresenterDisclosure(VideoCompositionTextLabel label) =>
+            label != null && label.Binding == VideoCompositionLabelBinding.None &&
+            String.IsNullOrWhiteSpace(label.TemplateFieldKey) &&
+            !String.Equals(label.Id, GenericPresenterIdentitySlot, StringComparison.OrdinalIgnoreCase) &&
+            String.Equals(label.Text?.Trim(), GenericPresenterIdentity, StringComparison.OrdinalIgnoreCase);
+
         public static void EnsurePresenterDisclosure(VideoComposition composition)
         {
             if (composition?.Blocks == null) return;
             foreach (var block in composition.Blocks)
             {
                 block.CompositionLabels = block.CompositionLabels ?? new List<VideoCompositionTextLabel>();
-                block.CompositionLabels.RemoveAll(label => String.Equals(label.Id, GenericPresenterIdentitySlot, StringComparison.OrdinalIgnoreCase) ||
-                    ((AppliesTo(composition) || block.ShowAiGeneratedCharacter == true) && label.Binding == VideoCompositionLabelBinding.None &&
-                     String.Equals(label.Text?.Trim(), GenericPresenterIdentity, StringComparison.OrdinalIgnoreCase)));
-                if (AppliesTo(composition) || block.Type != VideoCompositionBlockType.Video || block.ShowAiGeneratedCharacter != true) continue;
+                // Trexels use their mandatory identity instead. Other presenters may
+                // have a manually authored label with its own position and styling.
+                var trexel = AppliesTo(composition);
+                var custom = trexel ? null : block.CompositionLabels.FirstOrDefault(IsCustomPresenterDisclosure);
+                block.CompositionLabels.RemoveAll(label =>
+                    String.Equals(label?.Id, GenericPresenterIdentitySlot, StringComparison.OrdinalIgnoreCase) ||
+                    (IsCustomPresenterDisclosure(label) && (trexel || !ReferenceEquals(label, custom))));
+                if (trexel || block.Type != VideoCompositionBlockType.Video || block.ShowAiGeneratedCharacter != true || custom != null) continue;
                 var portrait = composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16;
                 var width = portrait || composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait4x5 || composition.AspectRatio?.Value == VideoProductionAspectRatio.Square1x1 ? 1080 : composition.AspectRatio?.Value == VideoProductionAspectRatio.Landscape5x4 ? 1350 : 1920;
                 var height = portrait ? 1920 : composition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait4x5 ? 1350 : 1080;

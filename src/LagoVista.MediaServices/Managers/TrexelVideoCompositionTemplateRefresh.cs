@@ -65,6 +65,15 @@ namespace LagoVista.MediaServices.Managers
                 target.LoopBackgroundAudio = existing.LoopBackgroundAudio;
             }
             if (existing.ShowAiGeneratedCharacter.HasValue) target.ShowAiGeneratedCharacter = existing.ShowAiGeneratedCharacter;
+            // A manually positioned disclosure is authored content, not the automatic slot.
+            var disclosure = existing.CompositionLabels?.FirstOrDefault(TrexelVideoDisclosurePolicy.IsCustomPresenterDisclosure);
+            if (disclosure != null)
+            {
+                target.CompositionLabels = target.CompositionLabels ?? new List<VideoCompositionTextLabel>();
+                target.CompositionLabels.RemoveAll(label => TrexelVideoDisclosurePolicy.IsCustomPresenterDisclosure(label) ||
+                    String.Equals(label?.Id, disclosure.Id, StringComparison.OrdinalIgnoreCase));
+                target.CompositionLabels.Add(JsonConvert.DeserializeObject<VideoCompositionTextLabel>(JsonConvert.SerializeObject(disclosure)));
+            }
             target.OverlayImages = target.OverlayImages ?? new List<VideoCompositionBlockImage>();
             foreach (var image in existing.OverlayImages ?? new List<VideoCompositionBlockImage>())
             {
