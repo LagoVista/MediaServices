@@ -230,17 +230,19 @@ namespace LagoVista.MediaServices.CloudRepos
             var p = run.ProductionId == null ? null : await productions.GetVideoProductionAsync(run.ProductionId, org, user);
             if (run.Stage == "Submitting presenter" && (p == null || p.Status?.Value == VideoProductionStatus.Failed))
                 throw new InvalidOperationException("Presenter submission interrupted. Check provider status before resuming.");
-            if (c?.IsPublishedTemplateCurrent(master.Id, master.Version) != true && p != null && p.FinalVideoMediaResource?.Id == null && p.Status?.Value != VideoProductionStatus.Failed)
+            var presenterReady = EntityVideoPlan.PresenterReady(p?.Status?.Value, p?.FinalVideoMediaResource?.Id);
+            if (c?.IsPublishedTemplateCurrent(master.Id, master.Version) != true && p != null && !presenterReady && p.Status?.Value != VideoProductionStatus.Failed)
             {
                 run.Stage = "Waiting for presenter";
-                Require(await productions.RefreshVideoProductionStatusAsync(p.Id, org, user));
+                if (p.Status?.Value != VideoProductionStatus.ImportingProviderVideo)
+                    Require(await productions.RefreshVideoProductionStatusAsync(p.Id, org, user));
                 return;
             }
             if (p?.Status?.Value == VideoProductionStatus.Failed && run.Stage != "Queued")
                 throw new InvalidOperationException("Presenter failed. Review the video workbench.");
-            var plan = EntityVideoPlan.Evaluate(url, c, master.Id, master.Version, p?.FinalVideoMediaResource?.Id != null,
+            var plan = EntityVideoPlan.Evaluate(url, c, master.Id, master.Version, presenterReady,
                 c?.OutputMediaResource?.Id != null && c.IsCurrent, a.TemplatesOnly);
-            if (run.Stage == "Reusing landscape presenter" && p?.FinalVideoMediaResource?.Id != null)
+            if (run.Stage == "Reusing landscape presenter" && presenterReady)
                 plan = EntityVideoPlan.Evaluate(null, null, master.Id, master.Version, true, false, false);
             if (run.Stage == "Composition ready" && plan.Next == EntityVideoStep.ApplyTemplate)
                 throw new InvalidOperationException("The applied template does not match the active master.");

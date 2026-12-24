@@ -7,6 +7,16 @@ namespace LagoVista.MediaServices.MediaTests
     public class EntityVideoPlanTests
     {
         [TestMethod]
+        public void AllocatedResourceDoesNotMeanPresenterImportFinished()
+        {
+            Assert.IsFalse(EntityVideoPlan.PresenterReady(VideoProductionStatus.ImportingProviderVideo, "reserved"));
+            Assert.IsFalse(EntityVideoPlan.PresenterReady(VideoProductionStatus.ProviderCompleted, "reserved"));
+            Assert.IsFalse(EntityVideoPlan.PresenterReady(VideoProductionStatus.ProviderVideoReady, null));
+            Assert.IsTrue(EntityVideoPlan.PresenterReady(VideoProductionStatus.ProviderVideoReady, "imported"));
+            Assert.IsTrue(EntityVideoPlan.PresenterReady(VideoProductionStatus.Completed, "imported"));
+        }
+
+        [TestMethod]
         public void RestartRetainsAttemptAndOrientation()
         {
             var run = new EntityVideoRun { Stage = "Waiting for processor", AttemptId = "abc", Portrait = true,
