@@ -13,6 +13,19 @@ namespace LagoVista.MediaServices.Managers
         public const double CompositionCanvasHeight = 1080.0;
         public const double PresenterHeightRatio = 0.80;
 
+        public static void FitAutomaticPresenter(VideoCompositionBlock block, int sourceWidth, int sourceHeight, bool portrait)
+        {
+            if (block == null) throw new ArgumentNullException(nameof(block));
+            if (sourceWidth <= 0 || sourceHeight <= 0)
+                throw new ArgumentException("Automatic presenter fit requires valid cropped width and height metadata.");
+
+            var canvasWidth = portrait ? CompositionCanvasHeight : CompositionCanvasWidth;
+            var canvasHeight = portrait ? CompositionCanvasWidth : CompositionCanvasHeight;
+            var targetRatio = (block.PresenterTargetHeightPercent ?? (portrait ? 80.0 : 88.0)) / 100.0;
+            block.PresenterScale = Math.Min(1.0, canvasHeight * targetRatio * sourceWidth / sourceHeight / canvasWidth);
+            if (block.PresenterBottomAnchored != false) block.PresenterPositionY = 1.0;
+        }
+
         public static void FitCapabilityPresenter(VideoCompositionBlock block, int sourceWidth, int sourceHeight, bool portrait)
         {
             var canvasWidth = portrait ? CompositionCanvasHeight : CompositionCanvasWidth;

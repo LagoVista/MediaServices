@@ -12,6 +12,26 @@ namespace LagoVista.MediaServices.MediaTests
     public class TrexelVideoCompositionTemplateRefreshTests
     {
         [TestMethod]
+        public void AutomaticPresenterFitsCroppedSourceAndPreservesHorizontalAnchor()
+        {
+            var block = new VideoCompositionBlock { PresenterAutoFit = true, PresenterPositionX = 0.68 };
+            TrexelPresenterLayout.FitAutomaticPresenter(block, 818, 1060, false);
+            Assert.AreEqual(0.88 * 1080, block.PresenterScale * 1920 * 1060 / 818, 0.001);
+            Assert.AreEqual(0.68, block.PresenterPositionX, 0.001);
+            Assert.AreEqual(1.0, block.PresenterPositionY, 0.001);
+            TrexelPresenterLayout.FitAutomaticPresenter(block, 640, 1080, true);
+            Assert.AreEqual(0.80 * 1920, block.PresenterScale * 1080 * 1080 / 640, 0.001);
+            TrexelPresenterLayout.FitAutomaticPresenter(block, 1920, 400, true);
+            Assert.AreEqual(1.0, block.PresenterScale, 0.001);
+            block.PresenterTargetHeightPercent = 50;
+            block.PresenterBottomAnchored = false;
+            block.PresenterPositionY = 0.4;
+            TrexelPresenterLayout.FitAutomaticPresenter(block, 818, 1060, false);
+            Assert.AreEqual(0.50 * 1080, block.PresenterScale * 1920 * 1060 / 818, 0.001);
+            Assert.AreEqual(0.4, block.PresenterPositionY, 0.001);
+        }
+
+        [TestMethod]
         public void CapabilityPresenterFitsEachCanvasWithoutMovingItsHorizontalAnchor()
         {
             var block = new VideoCompositionBlock { PresenterScale = 1.2, PresenterPositionX = 0.68, PresenterPositionY = 0.5 };

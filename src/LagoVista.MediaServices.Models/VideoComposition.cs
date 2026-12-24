@@ -665,6 +665,13 @@ namespace LagoVista.MediaServices.Models
                 content.AppendLine($"presenterScale={NormalizeHashValue(block.PresenterScale)}");
                 content.AppendLine($"presenterPositionX={NormalizeHashValue(block.PresenterPositionX)}");
                 content.AppendLine($"presenterPositionY={NormalizeHashValue(block.PresenterPositionY)}");
+                if (block.PresenterAutoFit.HasValue || block.PresenterTargetHeightPercent.HasValue || block.PresenterBottomAnchored.HasValue || block.ShowAiGeneratedCharacter.HasValue)
+                {
+                    content.AppendLine($"presenterAutoFit={block.PresenterAutoFit}");
+                    content.AppendLine($"presenterTargetHeightPercent={NormalizeHashValue(block.PresenterTargetHeightPercent)}");
+                    content.AppendLine($"presenterBottomAnchored={block.PresenterBottomAnchored}");
+                    content.AppendLine($"showAiGeneratedCharacter={block.ShowAiGeneratedCharacter}");
+                }
                 content.AppendLine($"durationSeconds={NormalizeHashValue(block.DurationSeconds)}");
                 content.AppendLine($"fadeInSeconds={NormalizeHashValue(block.FadeInSeconds)}");
                 content.AppendLine($"fadeOutSeconds={NormalizeHashValue(block.FadeOutSeconds)}");
@@ -971,6 +978,12 @@ namespace LagoVista.MediaServices.Models
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_PresenterPositionY, FieldType: FieldTypes.Decimal, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public double PresenterPositionY { get; set; }
 
+        // Null preserves the framing behavior of existing documents.
+        public bool? PresenterAutoFit { get; set; }
+        public double? PresenterTargetHeightPercent { get; set; }
+        public bool? PresenterBottomAnchored { get; set; }
+        public bool? ShowAiGeneratedCharacter { get; set; }
+
         public string ThumbnailUrl { get; set; }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_DurationSeconds, FieldType: FieldTypes.Decimal, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
@@ -1103,6 +1116,9 @@ namespace LagoVista.MediaServices.Models
             {
                 image.Validate(result, Key);
             }
+
+            if (PresenterTargetHeightPercent.HasValue && (PresenterTargetHeightPercent.Value <= 0 || PresenterTargetHeightPercent.Value > 100 || double.IsNaN(PresenterTargetHeightPercent.Value)))
+                result.AddUserError($"Video composition block '{Key}' presenter target height must be greater than zero and at most 100 percent.");
 
             if (PresenterScale <= 0)
             {
