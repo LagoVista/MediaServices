@@ -902,6 +902,39 @@ namespace LagoVista.MediaServices.Managers
 
         public async Task<InvokeResult<VideoProduction>> SubmitVideoProductionAsync(string id, EntityHeader org, EntityHeader user, bool generateAudioIfNeeded = false)
         {
+            // The provider submit call is short-lived; rendering continues independently.
+            // Serialize submissions across callers and never create another render while one is active.
+            var production = await GetVideoProductionAsync(id, org, user);
+            await AuthorizeAsync(production, AuthorizeResult.AuthorizeActions.Update, user, org);
+            var lockKey = $"media-services:video-production:submit:{id}".ToLowerInvariant();
+            var lockToken = Guid.NewGuid().ToString("N");
+            if (!await _cacheProvider.AttemptAcquireLockAsync(lockKey, lockToken, TimeSpan.FromMinutes(10)))
+                return InvokeResult<VideoProduction>.FromError("Video submission is already in progress. Refresh production status.");
+
+            try
+            {
+                production = await GetVideoProductionAsync(id, org, user);
+                if (IsSubmissionInFlight(production.Status?.Value))
+                    return InvokeResult<VideoProduction>.Create(production);
+                return await SubmitVideoProductionCoreAsync(id, org, user, generateAudioIfNeeded);
+            }
+            finally
+            {
+                await _cacheProvider.ReleaseLockAsync(lockKey, lockToken);
+            }
+        }
+
+        internal static bool IsSubmissionInFlight(VideoProductionStatus? status) =>
+            status == VideoProductionStatus.Submitting ||
+            status == VideoProductionStatus.Submitted ||
+            status == VideoProductionStatus.Rendering ||
+            status == VideoProductionStatus.ProviderCompleted ||
+            status == VideoProductionStatus.ImportingProviderVideo ||
+            status == VideoProductionStatus.ImportingToVimeo ||
+            status == VideoProductionStatus.ProcessingAtVimeo;
+
+        private async Task<InvokeResult<VideoProduction>> SubmitVideoProductionCoreAsync(string id, EntityHeader org, EntityHeader user, bool generateAudioIfNeeded)
+        {
             var production = await GetVideoProductionAsync(id, org, user);
             await AuthorizeAsync(production, AuthorizeResult.AuthorizeActions.Update, user, org);
 

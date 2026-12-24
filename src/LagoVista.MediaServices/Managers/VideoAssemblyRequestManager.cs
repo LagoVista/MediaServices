@@ -77,6 +77,33 @@ namespace LagoVista.MediaServices.Managers
 
         public async Task<InvokeResult<VideoAssemblyPreparationResult>> PrepareAssemblyRequestAsync(string compositionId, double? thumbnailTimeSeconds, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
         {
+            if (String.IsNullOrWhiteSpace(compositionId) || String.IsNullOrWhiteSpace(org?.Id))
+                return InvokeResult<VideoAssemblyPreparationResult>.FromError("Composition and organization are required.");
+
+            var lockKey = $"media-services:composition:assemble:{compositionId}".ToLowerInvariant();
+            var lockToken = Guid.NewGuid().ToString("N");
+            if (!await _cacheProvider.AttemptAcquireLockAsync(lockKey, lockToken, TimeSpan.FromMinutes(10)))
+                return InvokeResult<VideoAssemblyPreparationResult>.FromError("Assembly submission is already in progress. Refresh composition status.");
+
+            try
+            {
+                return await PrepareAssemblyRequestCoreAsync(compositionId, thumbnailTimeSeconds, org, user, cancellationToken);
+            }
+            finally
+            {
+                await _cacheProvider.ReleaseLockAsync(lockKey, lockToken);
+            }
+        }
+
+        internal static bool IsAssemblyInFlight(VideoCompositionStatus? status) =>
+            status == VideoCompositionStatus.Preparing ||
+            status == VideoCompositionStatus.Queued ||
+            status == VideoCompositionStatus.Assembling ||
+            status == VideoCompositionStatus.Uploading ||
+            status == VideoCompositionStatus.ProcessingAtVimeo;
+
+        private async Task<InvokeResult<VideoAssemblyPreparationResult>> PrepareAssemblyRequestCoreAsync(string compositionId, double? thumbnailTimeSeconds, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
+        {
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY PREPARE STARTED] CompositionId={compositionId}, OrgId={org?.Id}, ThumbnailTimeSeconds={thumbnailTimeSeconds}, Environment={_appConfig.Environment}");
 
             if (String.IsNullOrWhiteSpace(compositionId))
@@ -105,6 +132,9 @@ namespace LagoVista.MediaServices.Managers
             {
                 return InvokeResult<VideoAssemblyPreparationResult>.FromError("The video composition does not belong to the active organization.");
             }
+
+            if (IsAssemblyInFlight(composition.Status?.Value))
+                return InvokeResult<VideoAssemblyPreparationResult>.FromError("A composition operation is already active. Refresh its status before requesting another assembly.");
 
             if (composition.Blocks == null || composition.Blocks.Count == 0)
             {
