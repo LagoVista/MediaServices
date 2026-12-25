@@ -51,12 +51,12 @@ namespace LagoVista.VideoAssembly
                 var segments = new List<VideoAssemblySegment>();
                 long totalInputBytes = 0;
                 double totalDurationSeconds = 0;
-                var assemblyStartedUtc = DateTime.UtcNow;
+                var assemblyStartedUtc = DateTimeOffset.TryParse(request.WorkerStartedUtc, out var startedUtc) ? startedUtc : DateTimeOffset.UtcNow;
 
                 for (var index = 0; index < request.Blocks.Count; index++)
                 {
                     var segment = await TrackBlockAsync(request, index, "adding_new_block", VideoAssemblyStage.DownloadingMedia, progress,
-                        () => DownloadAndInspectAsync(request.Blocks[index], index, workspace, request, assemblyStartedUtc, progress, executionTimeout.Token));
+                        () => DownloadAndInspectAsync(request.Blocks[index], index, workspace, request, progress, executionTimeout.Token));
                     totalInputBytes += segment.SourceSizeBytes;
                     totalDurationSeconds += segment.DurationSeconds;
 
@@ -97,6 +97,7 @@ namespace LagoVista.VideoAssembly
                     await MixCompositionBackgroundAudioAsync(request.OrganizationId, request.BackgroundAudio, compositionBackgroundAudioPath, totalDurationSeconds, workspace, progress, executionTimeout.Token);
                 }
 
+                await StampAssemblyAsync(request, workspace, assemblyStartedUtc, executionTimeout.Token);
                 progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.InspectingMedia, Message = "Inspecting assembled output." });
                 var outputInspection = await _inspectionService.InspectAsync(workspace.OutputPath, executionTimeout.Token);
                 if (outputInspection.SizeBytes > request.Limits.MaxOutputFileBytes) throw new InvalidOperationException($"Output size of {outputInspection.SizeBytes} bytes exceeds the limit of {request.Limits.MaxOutputFileBytes} bytes.");
@@ -345,7 +346,7 @@ namespace LagoVista.VideoAssembly
             }
         }
 
-        private async Task<VideoAssemblySegment> DownloadAndInspectAsync(VideoAssemblyBlock block, int index, VideoAssemblyWorkspace workspace, VideoAssemblyRequest request, DateTime assemblyStartedUtc, IProgress<VideoAssemblyProgress> progress, CancellationToken cancellationToken)
+        private async Task<VideoAssemblySegment> DownloadAndInspectAsync(VideoAssemblyBlock block, int index, VideoAssemblyWorkspace workspace, VideoAssemblyRequest request, IProgress<VideoAssemblyProgress> progress, CancellationToken cancellationToken)
         {
             var hasSource = block.Source != null;
             var sourcePath = hasSource ? workspace.GetSourcePath(index, block.Type) : null;
@@ -449,16 +450,14 @@ namespace LagoVista.VideoAssembly
                 durationSeconds = block.DurationSeconds.Value;
             }
 
-            var includeProductionStamp = index == request.Blocks.Count - 1;
-
-            if ((block.Labels?.Count ?? 0) > 0 || includeProductionStamp)
+            if ((block.Labels?.Count ?? 0) > 0)
             {
                 progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.RenderingLabels, Message = $"Preparing labels for block '{block.Key}'." });
                 var width = request.OutputWidth > 0 ? request.OutputWidth : 1920;
                 var height = request.OutputHeight > 0 ? request.OutputHeight : 1080;
                 var widths = await MeasureLabelsAsync(block, subtitlePath, width, cancellationToken);
                 await File.WriteAllTextAsync(subtitlePath,
-                    _subtitleBuilder.BuildMeasured(block, durationSeconds, width, height, assemblyStartedUtc, includeProductionStamp, widths),
+                    _subtitleBuilder.BuildMeasured(block, durationSeconds, width, height, null, false, widths),
                     cancellationToken);
             }
 
@@ -491,6 +490,20 @@ namespace LagoVista.VideoAssembly
             if (!File.Exists(segment.NormalizedPath)) throw new InvalidOperationException($"FFmpeg did not create normalized block '{segment.Block.Key}'.");
             var overallEnd = CalculateOverallNormalizationPercent(completedDurationSeconds, segment.DurationSeconds, totalDurationSeconds);
             progress?.Report(new VideoAssemblyProgress { OrganizationId = organizationId, Stage = VideoAssemblyStage.NormalizingMedia, PercentComplete = 100, Message = $"Block {blockNumber} of {blockCount} - 100% done ({overallEnd}% overall normalization)", TotalDurationSeconds = (int)Math.Ceiling(segment.DurationSeconds) });
+        }
+
+        private async Task StampAssemblyAsync(VideoAssemblyRequest request, VideoAssemblyWorkspace workspace, DateTimeOffset startedUtc, CancellationToken cancellationToken)
+        {
+            var inspection = await _inspectionService.InspectAsync(workspace.OutputPath, cancellationToken);
+            var subtitlePath = Path.Combine(workspace.RootPath, "assembly-stamp.ass");
+            var stampedPath = Path.Combine(workspace.RootPath, "output-stamped.mp4");
+            await File.WriteAllTextAsync(subtitlePath, _subtitleBuilder.BuildAssemblyStamp(inspection.DurationSeconds, inspection.Width, inspection.Height, startedUtc, request.ProcessorVersion), cancellationToken);
+            var fonts = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
+            var filter = $"subtitles=filename='{EscapeFilterPath(subtitlePath)}'{fonts}";
+            var arguments = $"-y -i {ProcessRunner.Quote(workspace.OutputPath)} -vf \"{filter}\" -map 0:v:0 -map 0:a? -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -c:a copy -movflags +faststart {ProcessRunner.Quote(stampedPath)}";
+            var result = await _processRunner.RunAsync(_options.FfmpegPath, arguments, cancellationToken: cancellationToken);
+            if (result.ExitCode != 0 || !File.Exists(stampedPath)) throw new InvalidOperationException($"FFmpeg failed while stamping assembled output. {result.StandardError}");
+            File.Move(stampedPath, workspace.OutputPath, true);
         }
 
         private async Task ConcatenateAsync(string organizationId, IReadOnlyList<VideoAssemblySegment> segments, VideoAssemblyWorkspace workspace, IProgress<VideoAssemblyProgress> progress, CancellationToken cancellationToken)

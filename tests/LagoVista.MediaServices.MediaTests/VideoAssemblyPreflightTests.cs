@@ -25,6 +25,48 @@ namespace LagoVista.MediaServices.MediaTests
     public class VideoAssemblyPreflightTests
     {
         [DataTestMethod]
+        [DataRow(1280, 720, 6)]
+        [DataRow(720, 1280, 6)]
+        [DataRow(720, 1280, 2)]
+        public async Task AssemblyStampAppearsOnlyInFinalThreeSeconds(int width, int height, int seconds)
+        {
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            var doc = builder.BuildAssemblyStamp(seconds, width, height,
+                new DateTimeOffset(2026, 12, 24, 22, 31, 36, TimeSpan.Zero), "7.1.174");
+            StringAssert.Contains(doc, "2026-12-24 05:31:36 PM EST | Assembler v7.1.174");
+            var path = System.IO.Path.GetTempFileName();
+            try
+            {
+                await System.IO.File.WriteAllTextAsync(path, doc);
+                var start = new System.Diagnostics.ProcessStartInfo("ffmpeg") {
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(path),
+                    UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                foreach (var arg in new[] { "-loglevel", "error", "-f", "lavfi", "-i", $"color=black:s={width}x{height}:r=1:d={seconds}",
+                    "-vf", $"ass={System.IO.Path.GetFileName(path)}", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1" }) start.ArgumentList.Add(arg);
+                using var process = System.Diagnostics.Process.Start(start);
+                using var output = new System.IO.MemoryStream();
+                var stderr = process.StandardError.ReadToEndAsync();
+                await process.StandardOutput.BaseStream.CopyToAsync(output);
+                await process.WaitForExitAsync();
+                Assert.AreEqual(0, process.ExitCode, await stderr);
+                int stride = width * height * 3;
+                Assert.AreEqual((long)seconds * stride, output.Length);
+                var pixels = output.GetBuffer();
+                for (int frame = 0; frame < seconds; frame++)
+                {
+                    int bright = 0;
+                    for (int y = height * 9 / 10; y < height; y++)
+                        for (int x = width / 3; x < width; x++)
+                            if (pixels[frame * stride + (y * width + x) * 3] > 200) bright++;
+                    Assert.AreEqual(frame >= Math.Max(0, seconds - 3), bright > 20, $"Frame {frame}");
+                }
+            }
+            catch (System.ComponentModel.Win32Exception) { Assert.Inconclusive("FFmpeg unavailable on test agent."); }
+            finally { System.IO.File.Delete(path); }
+        }
+
+        [DataTestMethod]
         [DataRow(1920, 1080)]
         [DataRow(1080, 1920)]
         public async Task FfmpegRevealsCapabilityChecks(int width, int height)

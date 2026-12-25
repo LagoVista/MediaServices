@@ -537,7 +537,7 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyState.EngineeringOperationId = operationId;
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
-            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken);
+            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken, pendingRevision.Id);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
             composition.AssemblyState.PercentComplete = 5;
@@ -1603,7 +1603,7 @@ namespace LagoVista.MediaServices.Managers
             return $"{mediaResourceId}-thumbnail.jpg";
         }
 
-        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken)
+        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken, string revisionId = null)
         {
             if (operationId == null) return;
             await _operationJournal.StartAsync(composition.OwnerOrganization.Id, composition.Id, operationId, kind, cancellationToken);
@@ -1616,6 +1616,10 @@ namespace LagoVista.MediaServices.Managers
                 Kind = kind,
                 RequestedUtc = UtcTimestamp.Now.Value,
                 MediaResourceId = mediaResourceId,
+                RevisionId = revisionId,
+                TemplateId = kind == "assemble" ? composition.ExecutionTemplateId : null,
+                TemplateName = kind == "assemble" ? composition.SourceCompositionTemplate?.Text : null,
+                TemplateVersion = kind == "assemble" ? composition.ExecutionTemplateVersion : null,
                 BlockCount = kind == "publish" ? 0 : composition.Blocks?.Count ?? 0
             });
         }

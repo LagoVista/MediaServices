@@ -1345,6 +1345,13 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class VideoCompositionOperationReference
     {
+        public string TemplateId { get; set; }
+        public string TemplateName { get; set; }
+        public int? TemplateVersion { get; set; }
+        public string ProcessorVersion { get; set; }
+        public string WorkerInstance { get; set; }
+        public string StartedUtc { get; set; }
+        public string RevisionId { get; set; }
         public string EngineeringOperationId { get; set; }
         public string RequestId { get; set; }
         public string AttemptId { get; set; }
