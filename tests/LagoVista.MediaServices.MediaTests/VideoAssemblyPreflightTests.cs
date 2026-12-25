@@ -163,30 +163,35 @@ namespace LagoVista.MediaServices.MediaTests
         [DataTestMethod]
         [DataRow(false)]
         [DataRow(true)]
-        public void SameVersionAssemblyPreservesSavedIntroAndClosingLabelLayout(bool portrait)
+        public void OnlyCustomizedBlocksKeepSavedDesign(bool portrait)
         {
             var saved = Composition(portrait ? VideoProductionAspectRatio.Portrait9x16 : VideoProductionAspectRatio.Landscape16x9);
-            var intro = saved.Blocks[0];
-            intro.Role = VideoCompositionBlockRole.Intro;
-            intro.Id = "intro";
-            intro.CompositionLabels = new List<VideoCompositionTextLabel> {
-                new VideoCompositionTextLabel { Id = "title", Text = "How Your AppTrex\nAccount Works", FontSize = 92, MaxWidth = 960, X = 540, Y = 935 }
-            };
-            var closing = new VideoCompositionBlock { Id = "closing", Role = VideoCompositionBlockRole.CallToAction };
-            closing.CompositionLabels = new List<VideoCompositionTextLabel> {
-                new VideoCompositionTextLabel { Id = "cta", Text = "Get started", FontSize = 71, MaxWidth = 940, X = 540, Y = 1000 }
-            };
-            saved.Blocks.Add(closing);
+            var block = saved.Blocks[0];
+            block.SourceBlockTemplate = EntityHeader.Create(MediaId, "Introduction");
+            block.CompositionLabels = new List<VideoCompositionTextLabel> { new VideoCompositionTextLabel { FontSize = 92 } };
             var effective = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(saved));
-            foreach (var block in effective.Blocks)
-                block.CompositionLabels[0].FontSize = 44;
-            var method = typeof(VideoAssemblyRequestManager).GetMethod("PreserveSavedLabelLayout", BindingFlags.NonPublic | BindingFlags.Static);
+            effective.Blocks[0].CompositionLabels[0].FontSize = 62;
+            var method = typeof(VideoAssemblyRequestManager).GetMethod("PreserveCustomBlocks", BindingFlags.NonPublic | BindingFlags.Static);
+            method.Invoke(null, new object[] { effective, saved });
+            Assert.AreEqual(62, effective.Blocks[0].CompositionLabels[0].FontSize);
+            block.CustomizedFromTemplate = block.SourceBlockTemplate;
+            block.SourceBlockTemplate = null;
             method.Invoke(null, new object[] { effective, saved });
             Assert.AreEqual(92, effective.Blocks[0].CompositionLabels[0].FontSize);
-            Assert.AreEqual(71, effective.Blocks[1].CompositionLabels[0].FontSize);
-            Assert.AreEqual(intro.CompositionLabels[0].Text, effective.Blocks[0].CompositionLabels[0].Text);
-            Assert.AreEqual(935, effective.Blocks[0].CompositionLabels[0].Y);
-            Assert.AreNotSame(intro.CompositionLabels[0], effective.Blocks[0].CompositionLabels[0]);
+            Assert.AreNotSame(block, effective.Blocks[0]);
+        }
+
+        [TestMethod]
+        public void AdaptiveTextPreservesHardBreaksAndHonorsMinimum()
+        {
+            var label = new VideoCompositionTextLabel { FontSize = 92, MinimumFontSize = 40, MaximumLines = 2, MaximumTextHeight = 132, MaxWidth = 960 };
+            var method = typeof(VideoAssemblyRequestManager).GetMethod("FitBoundText", BindingFlags.NonPublic | BindingFlags.Static);
+            var fit = ((string Text, int Size))method.Invoke(null, new object[] { label, "Title\nSubtitle" });
+            Assert.AreEqual("Title\nSubtitle", fit.Text);
+            Assert.AreEqual(60, fit.Size);
+            label.MaxWidth = 20;
+            fit = ((string Text, int Size))method.Invoke(null, new object[] { label, "Long bound title" });
+            Assert.AreEqual(40, fit.Size);
         }
 
         [DataTestMethod]
