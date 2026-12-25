@@ -680,7 +680,7 @@ namespace LagoVista.MediaServices.MediaTests
             };
             var fixture = new Fixture(composition);
             fixture.Templates.Setup(manager => manager.GetVideoCompositionBlockTemplateAsync(TemplateId, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
-                .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
+                .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", Revision = 7, IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
             foreach (var id in new[] { localId, templateId, defaultId, MediaId, localAudioId, templateAudioId })
             {
                 fixture.Media.Setup(manager => manager.GetMediaResourceRecordAsync(id, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
@@ -694,7 +694,11 @@ namespace LagoVista.MediaServices.MediaTests
             async Task Check(string expected, string expectedAudio, double volume)
             {
                 var copy = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
-                var resolved = await (Task<InvokeResult>)resolve.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None });
+                var snapshots = new List<AssemblyBlockSnapshot>();
+                var resolved = await (Task<InvokeResult>)resolve.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None, snapshots });
+                Assert.AreEqual(TemplateId, snapshots[0].TemplateId);
+                Assert.AreEqual("Presenter template", snapshots[0].TemplateName);
+                Assert.AreEqual("7", snapshots[0].TemplateRevision);
                 Assert.IsTrue(resolved.Successful);
                 TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
                 TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
