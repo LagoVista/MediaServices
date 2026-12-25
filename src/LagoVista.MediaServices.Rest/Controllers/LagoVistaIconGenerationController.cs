@@ -7,6 +7,7 @@ using LagoVista.IoT.Web.Common.Controllers;
 using LagoVista.MediaServices.Interfaces;
 using LagoVista.MediaServices.Models.Icons;
 using LagoVista.UserAdmin.Models.Users;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System;
@@ -31,6 +32,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
 
         [SystemAdmin]
         [ConfirmedUser]
+        [Authorize]
         [McpEndpoint("semantic-icon-prompt", FamilyId = "sys", DevOnly = true, Description = "Build the existing semantic icon prompt without generating or publishing an asset.")]
         [HttpPost("/sys/api/media/icons/semantic/prompt")]
         public InvokeResult<string> BuildMcpPrompt([FromBody] LagoVistaIconGenerationRequest request)
@@ -38,6 +40,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
 
         [SystemAdmin]
         [ConfirmedUser]
+        [Authorize]
         [McpEndpoint("semantic-icon-generate", FamilyId = "sys", DevOnly = true, Description = "Generate and publish a semantic icon using the existing style and pipeline. Requires an explicitly configured isolated DEV icon storage account. Returns published asset URLs and metadata; does not change menus.")]
         [HttpPost("/sys/api/media/icons/semantic/generate")]
         public Task<InvokeResult<LagoVistaIconPublishResult>> GenerateMcpAsync([FromBody] LagoVistaIconGenerationRequest request)
@@ -52,6 +55,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
 
         [SystemAdmin]
         [ConfirmedUser]
+        [Authorize]
         [McpEndpoint("semantic-icon-publish", FamilyId = "sys", DevOnly = true, Description = "Publish an existing semantic icon image via the existing publisher in isolated DEV icon storage. Returns published asset URLs and metadata; does not change menus.")]
         [HttpPost("/sys/api/media/icons/semantic/publish")]
         public Task<InvokeResult<LagoVistaIconPublishResult>> PublishMcpAsync([FromBody] LagoVistaIconAssetPublishRequest request)
@@ -70,6 +74,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
 
         [SystemAdmin]
         [ConfirmedUser]
+        [Authorize]
         [McpEndpoint("semantic-icon-instance-generate", FamilyId = "sys", DevOnly = true, Description = "Generate an instance icon with existing entity metadata and organization namespace in isolated DEV storage. Use the returned actual asset URL in DEV, not a production storage reference. Does not apply the icon to the entity.")]
         [HttpPost("/sys/api/media/icons/semantic/instance/generate")]
         public async Task<InvokeResult<LagoVistaGeneratedInstanceIconResult>> GenerateMcpInstanceAsync([FromBody] LagoVistaGeneratedInstanceIconRequest request)
