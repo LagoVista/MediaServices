@@ -51,12 +51,12 @@ namespace LagoVista.VideoAssembly
                 var segments = new List<VideoAssemblySegment>();
                 long totalInputBytes = 0;
                 double totalDurationSeconds = 0;
-                var assemblyStartedUtc = DateTime.UtcNow;
+                var assemblyStartedUtc = DateTimeOffset.TryParse(request.WorkerStartedUtc, out var startedUtc) ? startedUtc : DateTimeOffset.UtcNow;
 
                 for (var index = 0; index < request.Blocks.Count; index++)
                 {
                     var segment = await TrackBlockAsync(request, index, "adding_new_block", VideoAssemblyStage.DownloadingMedia, progress,
-                        () => DownloadAndInspectAsync(request.Blocks[index], index, workspace, request, assemblyStartedUtc, progress, executionTimeout.Token));
+                        () => DownloadAndInspectAsync(request.Blocks[index], index, workspace, request, progress, executionTimeout.Token));
                     totalInputBytes += segment.SourceSizeBytes;
                     totalDurationSeconds += segment.DurationSeconds;
 
@@ -85,6 +85,15 @@ namespace LagoVista.VideoAssembly
                 {
                     await TrackBlockAsync(request, index, "rendering_block", VideoAssemblyStage.NormalizingMedia, progress, async () =>
                     {
+                        var segment = segments[index];
+                        var followingSeconds = totalDurationSeconds - normalizedDurationSeconds - segment.DurationSeconds;
+                        if (followingSeconds < 3)
+                        {
+                            segment.StampPath = segment.SubtitlePath + ".stamp.ass";
+                            var stamp = _subtitleBuilder.BuildAssemblyStamp(segment.DurationSeconds, segment.FrameWidth, segment.FrameHeight,
+                                assemblyStartedUtc, request.ProcessorVersion, followingSeconds);
+                            await File.WriteAllTextAsync(segment.StampPath, stamp, executionTimeout.Token);
+                        }
                         await NormalizeAsync(request.OrganizationId, segments[index], index + 1, segments.Count, normalizedDurationSeconds, totalDurationSeconds, progress, executionTimeout.Token);
                         return true;
                     });
@@ -345,13 +354,14 @@ namespace LagoVista.VideoAssembly
             }
         }
 
-        private async Task<VideoAssemblySegment> DownloadAndInspectAsync(VideoAssemblyBlock block, int index, VideoAssemblyWorkspace workspace, VideoAssemblyRequest request, DateTime assemblyStartedUtc, IProgress<VideoAssemblyProgress> progress, CancellationToken cancellationToken)
+        private async Task<VideoAssemblySegment> DownloadAndInspectAsync(VideoAssemblyBlock block, int index, VideoAssemblyWorkspace workspace, VideoAssemblyRequest request, IProgress<VideoAssemblyProgress> progress, CancellationToken cancellationToken)
         {
             var hasSource = block.Source != null;
             var sourcePath = hasSource ? workspace.GetSourcePath(index, block.Type) : null;
             var backgroundPath = block.Background == null ? null : workspace.GetBackgroundPath(index);
             var backgroundAudioPath = block.BackgroundAudio?.Source == null ? null : workspace.GetBackgroundAudioPath(index);
             var overlayImagePaths = new List<string>();
+            var fullScreenOpaqueImages = new HashSet<int>();
             var normalizedPath = workspace.GetNormalizedPath(index);
             var subtitlePath = workspace.GetSubtitlePath(index);
             long sourceSizeBytes = 0;
@@ -401,6 +411,14 @@ namespace LagoVista.VideoAssembly
                 var downloadedImage = await _sourceDownloader.DownloadAsync(image.Source, imagePath, request.Limits.MaxSourceFileBytes, VideoAssemblyStage.DownloadingMedia, progress, cancellationToken);
                 overlayImagePaths.Add(imagePath);
                 sourceSizeBytes += downloadedImage.SizeBytes;
+                if (block.Type == VideoAssemblyBlockType.Video && hasSource && block.PresenterLayout != null &&
+                    block.Images.Count > 1 && image.Opacity == 1 && image.Scale >= 1)
+                {
+                    var imageInspection = await _inspectionService.InspectAsync(imagePath, cancellationToken);
+                    if (CoversFrame(image, imageInspection, request.OutputWidth > 0 ? request.OutputWidth : 1920,
+                        request.OutputHeight > 0 ? request.OutputHeight : 1080) && await IsOpaqueAsync(imagePath, cancellationToken))
+                        fullScreenOpaqueImages.Add(imageIndex);
+                }
             }
 
             MediaInspectionResult inspection = null;
@@ -440,16 +458,14 @@ namespace LagoVista.VideoAssembly
                 durationSeconds = block.DurationSeconds.Value;
             }
 
-            var includeProductionStamp = index == request.Blocks.Count - 1;
-
-            if ((block.Labels?.Count ?? 0) > 0 || includeProductionStamp)
+            if ((block.Labels?.Count ?? 0) > 0)
             {
                 progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.RenderingLabels, Message = $"Preparing labels for block '{block.Key}'." });
                 var width = request.OutputWidth > 0 ? request.OutputWidth : 1920;
                 var height = request.OutputHeight > 0 ? request.OutputHeight : 1080;
                 var widths = await MeasureLabelsAsync(block, subtitlePath, width, cancellationToken);
                 await File.WriteAllTextAsync(subtitlePath,
-                    _subtitleBuilder.BuildMeasured(block, durationSeconds, width, height, assemblyStartedUtc, includeProductionStamp, widths),
+                    _subtitleBuilder.BuildMeasured(block, durationSeconds, width, height, null, false, widths),
                     cancellationToken);
             }
 
@@ -460,6 +476,7 @@ namespace LagoVista.VideoAssembly
                 BackgroundPath = backgroundPath,
                 BackgroundAudioPath = backgroundAudioPath,
                 OverlayImagePaths = overlayImagePaths,
+                FullScreenOpaqueImages = fullScreenOpaqueImages,
                 BackgroundIsImage = block.Background?.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true,
                 LoopSourceVideo = loopSourceVideo,
                 NormalizedPath = normalizedPath,
@@ -649,6 +666,62 @@ namespace LagoVista.VideoAssembly
             return $"-y {String.Join(" ", inputs)} -filter_complex \"{filter}\" -map \"[vout]\" -map \"[aout]\" -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -r 30 -c:a aac -ar 48000 -ac 2 -t {FormatSeconds(segment.DurationSeconds)} -movflags +faststart -progress pipe:1 -nostats {ProcessRunner.Quote(segment.NormalizedPath)}";
         }
 
+        // Render-only timing: keep the lower illustration opaque until the upper one
+        // has faded fully in. Fading both alpha channels would expose the presenter.
+        private static (double Start, double End, double FadeIn, double FadeOut)[] PlanOverlayTimings(VideoAssemblySegment segment, bool hasSource)
+        {
+            var images = segment.Block.Images ?? new List<VideoAssemblyImageOverlay>();
+            var timings = images.Select(image =>
+            {
+                var duration = Math.Min(image.VisibleDurationSeconds ?? Math.Max(0, segment.DurationSeconds - image.DelaySeconds), Math.Max(0, segment.DurationSeconds - image.DelaySeconds));
+                return (Start: image.DelaySeconds, End: image.DelaySeconds + duration,
+                    FadeIn: image.FadeInSeconds, FadeOut: image.FadeOutSeconds);
+            }).ToArray();
+            if (!hasSource || segment.Block.Type != VideoAssemblyBlockType.Video || segment.Block.PresenterLayout == null)
+                return timings;
+
+            var authored = timings.ToArray();
+            for (var i = 0; i + 1 < authored.Length; i++)
+            {
+                if (!segment.FullScreenOpaqueImages.Contains(i) || !segment.FullScreenOpaqueImages.Contains(i + 1)) continue;
+                var previous = authored[i];
+                var next = authored[i + 1];
+                var gap = next.Start - previous.End;
+                // Decimal-authored times can differ by a floating point rounding error.
+                if (gap < -1e-9 || gap >= 2 - 1e-9 || previous.End <= previous.Start || next.End <= next.Start) continue;
+                // Do not alter a transition involving another authored overlapping layer.
+                if (authored.Where((_, index) => index != i && index != i + 1)
+                    .Any(other => other.Start < next.End && other.End > previous.Start)) continue;
+
+                var available = next.End - next.Start - Math.Min(next.FadeOut, next.End - next.Start);
+                if (available <= 0) continue;
+                var fade = Math.Min(next.FadeIn > 0 ? next.FadeIn : previous.FadeOut > 0 ? previous.FadeOut : 0.25, available);
+                timings[i].End = next.Start + fade;
+                timings[i].FadeOut = 0;
+                timings[i + 1].FadeIn = fade;
+            }
+            return timings;
+        }
+
+        private static bool CoversFrame(VideoAssemblyImageOverlay image, MediaInspectionResult inspection, int frameWidth, int frameHeight)
+        {
+            if (image.Opacity != 1 || inspection.Width <= 0 || inspection.Height <= 0) return false;
+            var width = Math.Max(2, (int)Math.Round(frameWidth * image.Scale / 2) * 2);
+            var height = Math.Max(2, (int)Math.Round((double)width * inspection.Height / inspection.Width / 2, MidpointRounding.AwayFromZero) * 2);
+            return width / 2.0 >= frameWidth * Math.Max(image.PositionX, 1 - image.PositionX)
+                && height / 2.0 >= frameHeight * Math.Max(image.PositionY, 1 - image.PositionY);
+        }
+
+        private async Task<bool> IsOpaqueAsync(string path, CancellationToken cancellationToken)
+        {
+            // Inspect the decoded alpha plane, not just the file extension or pixel format.
+            // signalstats maps full-range alpha 255 to limited-range luma 235.
+            var result = await _processRunner.RunAsync(_options.FfmpegPath,
+                $"-v error -i {ProcessRunner.Quote(path)} -vf format=rgba,alphaextract,format=yuv444p,signalstats,metadata=print:key=lavfi.signalstats.YMIN:file=- -frames:v 1 -f null -",
+                cancellationToken: cancellationToken);
+            return result.ExitCode == 0 && result.StandardOutput.Split('\n').Any(line => line.Trim() == "lavfi.signalstats.YMIN=235");
+        }
+
         private string BuildCompositeFilter(VideoAssemblySegment segment, int? sourceInput, int? backgroundInput, IReadOnlyList<int> imageInputs, int primaryAudioInput, int? backgroundAudioInput)
         {
             var filters = new List<string>();
@@ -682,22 +755,24 @@ namespace LagoVista.VideoAssembly
                 throw new InvalidOperationException($"Block '{segment.Block.Key}' does not have a source or background video input.");
             }
 
+            var timings = PlanOverlayTimings(segment, sourceInput.HasValue);
             for (var imageIndex = 0; imageIndex < imageInputs.Count; imageIndex++)
             {
                 var image = segment.Block.Images[imageIndex];
                 var width = Math.Max(2, (int)Math.Round(segment.FrameWidth * image.Scale / 2) * 2);
-                var visibleDuration = Math.Min(image.VisibleDurationSeconds ?? Math.Max(0, segment.DurationSeconds - image.DelaySeconds), Math.Max(0, segment.DurationSeconds - image.DelaySeconds));
+                var timing = timings[imageIndex];
+                var visibleDuration = timing.End - timing.Start;
                 var imageFilters = new List<string> { $"format=rgba,scale={width}:-2", $"colorchannelmixer=aa={FormatSeconds(image.Opacity)}" };
-                if (image.FadeInSeconds > 0) imageFilters.Add($"fade=t=in:st={FormatSeconds(image.DelaySeconds)}:d={FormatSeconds(Math.Min(image.FadeInSeconds, visibleDuration))}:alpha=1");
-                if (image.FadeOutSeconds > 0)
+                if (timing.FadeIn > 0) imageFilters.Add($"fade=t=in:st={FormatSeconds(timing.Start)}:d={FormatSeconds(Math.Min(timing.FadeIn, visibleDuration))}:alpha=1");
+                if (timing.FadeOut > 0)
                 {
-                    var fadeDuration = Math.Min(image.FadeOutSeconds, visibleDuration);
-                    imageFilters.Add($"fade=t=out:st={FormatSeconds(image.DelaySeconds + Math.Max(0, visibleDuration - fadeDuration))}:d={FormatSeconds(fadeDuration)}:alpha=1");
+                    var fadeDuration = Math.Min(timing.FadeOut, visibleDuration);
+                    imageFilters.Add($"fade=t=out:st={FormatSeconds(timing.Start + Math.Max(0, visibleDuration - fadeDuration))}:d={FormatSeconds(fadeDuration)}:alpha=1");
                 }
 
                 filters.Add($"[{imageInputs[imageIndex]}:v]{String.Join(",", imageFilters)}[image{imageIndex}]");
                 var nextVideo = $"video{imageIndex + 1}";
-                filters.Add($"[{currentVideo}][image{imageIndex}]overlay=x='W*{FormatSeconds(image.PositionX)}-w/2':y='H*{FormatSeconds(image.PositionY)}-h/2':enable='between(t,{FormatSeconds(image.DelaySeconds)},{FormatSeconds(image.DelaySeconds + visibleDuration)})':format=auto[{nextVideo}]");
+                filters.Add($"[{currentVideo}][image{imageIndex}]overlay=x='W*{FormatSeconds(image.PositionX)}-w/2':y='H*{FormatSeconds(image.PositionY)}-h/2':enable='between(t,{FormatSeconds(timing.Start)},{FormatSeconds(timing.Start + visibleDuration)})':format=auto[{nextVideo}]");
                 currentVideo = nextVideo;
             }
 
@@ -713,6 +788,11 @@ namespace LagoVista.VideoAssembly
             {
                 var fontDirectory = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
                 outputFilters.Add($"subtitles=filename='{EscapeFilterPath(segment.SubtitlePath)}'{fontDirectory}");
+            }
+            if (File.Exists(segment.StampPath))
+            {
+                var fontDirectory = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
+                outputFilters.Add($"subtitles=filename='{EscapeFilterPath(segment.StampPath)}'{fontDirectory}");
             }
 
             filters.Add($"{String.Join(",", outputFilters)}[vout]");
@@ -767,6 +847,11 @@ namespace LagoVista.VideoAssembly
             {
                 var fontDirectory = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
                 filters.Add($"subtitles=filename='{EscapeFilterPath(segment.SubtitlePath)}'{fontDirectory}");
+            }
+            if (File.Exists(segment.StampPath))
+            {
+                var fontDirectory = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
+                filters.Add($"subtitles=filename='{EscapeFilterPath(segment.StampPath)}'{fontDirectory}");
             }
 
             return String.Join(",", filters);
@@ -845,10 +930,12 @@ namespace LagoVista.VideoAssembly
             public string BackgroundPath { get; set; }
             public string BackgroundAudioPath { get; set; }
             public List<string> OverlayImagePaths { get; set; } = new List<string>();
+            public HashSet<int> FullScreenOpaqueImages { get; set; } = new HashSet<int>();
             public bool BackgroundIsImage { get; set; }
             public bool LoopSourceVideo { get; set; }
             public string NormalizedPath { get; set; }
             public string SubtitlePath { get; set; }
+            public string StampPath { get; set; }
             public long SourceSizeBytes { get; set; }
             public double DurationSeconds { get; set; }
             public MediaInspectionResult Inspection { get; set; }

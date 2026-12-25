@@ -24,6 +24,57 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public class VideoAssemblyPreflightTests
     {
+        [TestMethod]
+        public void StampSpansFourSecondBlockAndOneSecondOutro()
+        {
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            var started = DateTimeOffset.UtcNow;
+            StringAssert.Contains(builder.BuildAssemblyStamp(4, 1280, 720, started, "1", 1), "Dialogue: 10,0:00:02.00,");
+            StringAssert.Contains(builder.BuildAssemblyStamp(1, 1280, 720, started, "1"), "Dialogue: 10,0:00:00.00,");
+        }
+
+        [DataTestMethod]
+        [DataRow(1280, 720, 6)]
+        [DataRow(720, 1280, 6)]
+        [DataRow(720, 1280, 2)]
+        public async Task AssemblyStampAppearsOnlyInFinalThreeSeconds(int width, int height, int seconds)
+        {
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            var doc = builder.BuildAssemblyStamp(seconds, width, height,
+                new DateTimeOffset(2026, 12, 24, 22, 31, 36, TimeSpan.Zero), "7.1.174");
+            StringAssert.Contains(doc, "2026-12-24 05:31:36 PM EST | Assembler v7.1.174");
+            var path = System.IO.Path.GetTempFileName();
+            try
+            {
+                await System.IO.File.WriteAllTextAsync(path, doc);
+                var start = new System.Diagnostics.ProcessStartInfo("ffmpeg") {
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(path),
+                    UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                foreach (var arg in new[] { "-loglevel", "error", "-f", "lavfi", "-i", $"color=black:s={width}x{height}:r=1:d={seconds}",
+                    "-vf", $"ass={System.IO.Path.GetFileName(path)}", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1" }) start.ArgumentList.Add(arg);
+                using var process = System.Diagnostics.Process.Start(start);
+                using var output = new System.IO.MemoryStream();
+                var stderr = process.StandardError.ReadToEndAsync();
+                await process.StandardOutput.BaseStream.CopyToAsync(output);
+                await process.WaitForExitAsync();
+                Assert.AreEqual(0, process.ExitCode, await stderr);
+                int stride = width * height * 3;
+                Assert.AreEqual((long)seconds * stride, output.Length);
+                var pixels = output.GetBuffer();
+                for (int frame = 0; frame < seconds; frame++)
+                {
+                    int bright = 0;
+                    for (int y = height * 9 / 10; y < height; y++)
+                        for (int x = width / 3; x < width; x++)
+                            if (pixels[frame * stride + (y * width + x) * 3] > 200) bright++;
+                    Assert.AreEqual(frame >= Math.Max(0, seconds - 3), bright > 20, $"Frame {frame}");
+                }
+            }
+            catch (System.ComponentModel.Win32Exception) { Assert.Inconclusive("FFmpeg unavailable on test agent."); }
+            finally { System.IO.File.Delete(path); }
+        }
+
         [DataTestMethod]
         [DataRow(1920, 1080)]
         [DataRow(1080, 1920)]
@@ -634,7 +685,7 @@ namespace LagoVista.MediaServices.MediaTests
             };
             var fixture = new Fixture(composition);
             fixture.Templates.Setup(manager => manager.GetVideoCompositionBlockTemplateAsync(TemplateId, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
-                .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
+                .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", Revision = 7, IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
             foreach (var id in new[] { localId, templateId, defaultId, MediaId, localAudioId, templateAudioId })
             {
                 fixture.Media.Setup(manager => manager.GetMediaResourceRecordAsync(id, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
@@ -648,7 +699,11 @@ namespace LagoVista.MediaServices.MediaTests
             async Task Check(string expected, string expectedAudio, double volume)
             {
                 var copy = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
-                var resolved = await (Task<InvokeResult>)resolve.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None });
+                var snapshots = new List<AssemblyBlockSnapshot>();
+                var resolved = await (Task<InvokeResult>)resolve.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None, snapshots });
+                Assert.AreEqual(TemplateId, snapshots[0].TemplateId);
+                Assert.AreEqual("Presenter template", snapshots[0].TemplateName);
+                Assert.AreEqual("7", snapshots[0].TemplateRevision);
                 Assert.IsTrue(resolved.Successful);
                 TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
                 TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);

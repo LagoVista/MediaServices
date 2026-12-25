@@ -132,6 +132,19 @@ namespace LagoVista.VideoAssembly
             return document.ToString();
         }
 
+        public string BuildAssemblyStamp(double durationSeconds, int frameWidth, int frameHeight, DateTimeOffset startedUtc, string processorVersion, double followingSeconds = 0)
+        {
+            var document = new StringBuilder(Build(new VideoAssemblyBlock(), durationSeconds, frameWidth, frameHeight));
+            var text = startedUtc.ToOffset(TimeSpan.FromHours(-5)).ToString("yyyy-MM-dd hh:mm:ss tt", CultureInfo.InvariantCulture)
+                + " EST | Assembler " + (String.IsNullOrWhiteSpace(processorVersion) ? "Unknown" : "v" + processorVersion);
+            var fontSize = Math.Max(15, Math.Min(frameWidth / 32, frameHeight / 36));
+            var margin = Math.Max(12, Math.Min(frameWidth, frameHeight) / 35);
+            var overrides = $"{{\\an3\\pos({frameWidth - margin},{frameHeight - margin})\\fn{EscapeOverride(_options.FontFamily)}\\b400\\fs{fontSize}\\c&HFFFFFF&\\3c&H000000&\\bord2\\shad0}}";
+            document.AppendLine($"Dialogue: 10,{FormatTime(Math.Max(0, durationSeconds + followingSeconds - 3))},{FormatTime(durationSeconds + 1)},Default,,0,0,0,,{overrides}{EscapeText(text)}");
+            return document.ToString();
+        }
+
+
         private static bool AppendCapabilityCards(StringBuilder document, VideoAssemblyBlock block, double duration, int w, int h)
         {
             if (block.Key?.StartsWith("capability-slide-", StringComparison.Ordinal) != true || block.Labels == null) return false;

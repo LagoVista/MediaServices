@@ -171,7 +171,8 @@ namespace LagoVista.MediaServices.Managers
             if (!masterResult.Successful)
                 return masterResult.ToInvokeResult<VideoAssemblyPreparationResult>();
 
-            var resolveResult = await ResolveReferencedBlocksAsync(effectiveComposition, org, user, cancellationToken);
+            var snapshots = new List<AssemblyBlockSnapshot>();
+            var resolveResult = await ResolveReferencedBlocksAsync(effectiveComposition, org, user, cancellationToken, snapshots);
             if (!resolveResult.Successful)
             {
                 return resolveResult.ToInvokeResult<VideoAssemblyPreparationResult>();
@@ -537,7 +538,7 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyState.EngineeringOperationId = operationId;
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
-            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken);
+            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken, pendingRevision.Id, snapshots);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
             composition.AssemblyState.PercentComplete = 5;
@@ -1072,7 +1073,7 @@ namespace LagoVista.MediaServices.Managers
             }
         }
 
-        private async Task<InvokeResult> ResolveReferencedBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
+        private async Task<InvokeResult> ResolveReferencedBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, List<AssemblyBlockSnapshot> snapshots)
         {
             var result = new InvokeResult();
             var resolvedBlocks = new List<VideoCompositionBlock>();
@@ -1089,6 +1090,7 @@ namespace LagoVista.MediaServices.Managers
                 if (block.SourceBlockTemplate == null || String.IsNullOrWhiteSpace(block.SourceBlockTemplate.Id))
                 {
                     resolvedBlocks.Add(block);
+                    snapshots.Add(new AssemblyBlockSnapshot { BlockId = block.Id });
                     continue;
                 }
 
@@ -1107,6 +1109,11 @@ namespace LagoVista.MediaServices.Managers
                     continue;
                 }
 
+                snapshots.Add(new AssemblyBlockSnapshot
+                {
+                    BlockId = block.Id, TemplateId = template.Id, TemplateName = template.Name,
+                    TemplateRevision = template.Revision.ToString(), TemplateHash = template.Sha256Hex
+                });
                 var resolved = JsonConvert.DeserializeObject<VideoCompositionBlock>(JsonConvert.SerializeObject(template.Block));
                 resolved.Id = block.Id;
                 resolved.Key = block.Key;
@@ -1603,7 +1610,7 @@ namespace LagoVista.MediaServices.Managers
             return $"{mediaResourceId}-thumbnail.jpg";
         }
 
-        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken)
+        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken, string revisionId = null, List<AssemblyBlockSnapshot> snapshots = null)
         {
             if (operationId == null) return;
             await _operationJournal.StartAsync(composition.OwnerOrganization.Id, composition.Id, operationId, kind, cancellationToken);
@@ -1616,7 +1623,12 @@ namespace LagoVista.MediaServices.Managers
                 Kind = kind,
                 RequestedUtc = UtcTimestamp.Now.Value,
                 MediaResourceId = mediaResourceId,
-                BlockCount = kind == "publish" ? 0 : composition.Blocks?.Count ?? 0
+                RevisionId = revisionId,
+                TemplateId = kind == "assemble" ? composition.ExecutionTemplateId : null,
+                TemplateName = kind == "assemble" ? composition.SourceCompositionTemplate?.Text : null,
+                TemplateVersion = kind == "assemble" ? composition.ExecutionTemplateVersion : null,
+                BlockSnapshots = snapshots,
+                BlockCount = snapshots?.Count ?? 0
             });
         }
 
