@@ -272,11 +272,17 @@ namespace LagoVista.MediaServices.Managers
             var requestId = String.IsNullOrWhiteSpace(composition.AssemblyState?.RequestId) ? Guid.NewGuid().ToId().Value : composition.AssemblyState.RequestId;
             var attemptId = Guid.NewGuid().ToId().Value;
             var operationId = _operationJournal == null ? null : attemptId;
+            string productionCode;
+            do
+            {
+                productionCode = "AT-" + Guid.NewGuid().ToString("N").Substring(0, 6).ToUpperInvariant();
+            } while (await _videoCompositionRepo.ProductionCodeInUseAsync(productionCode, org.Id));
             var request = new VideoAssemblyRequest
             {
                 EngineeringOperationId = operationId,
                 RequestId = requestId,
                 AttemptId = attemptId,
+                ProductionCode = productionCode,
                 ProductionId = composition.Id,
                 OrganizationId = org.Id,
                 OutputWidth = effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16 ? 1080
@@ -538,7 +544,7 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyState.EngineeringOperationId = operationId;
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
-            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken, pendingRevision.Id, snapshots);
+            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken, pendingRevision.Id, snapshots, productionCode);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
             composition.AssemblyState.PercentComplete = 5;
@@ -1610,7 +1616,7 @@ namespace LagoVista.MediaServices.Managers
             return $"{mediaResourceId}-thumbnail.jpg";
         }
 
-        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken, string revisionId = null, List<AssemblyBlockSnapshot> snapshots = null)
+        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken, string revisionId = null, List<AssemblyBlockSnapshot> snapshots = null, string productionCode = null)
         {
             if (operationId == null) return;
             await _operationJournal.StartAsync(composition.OwnerOrganization.Id, composition.Id, operationId, kind, cancellationToken);
@@ -1628,6 +1634,7 @@ namespace LagoVista.MediaServices.Managers
                 TemplateName = kind == "assemble" ? composition.SourceCompositionTemplate?.Text : null,
                 TemplateVersion = kind == "assemble" ? composition.ExecutionTemplateVersion : null,
                 BlockSnapshots = snapshots,
+                ProductionCode = productionCode,
                 BlockCount = snapshots?.Count ?? 0
             });
         }

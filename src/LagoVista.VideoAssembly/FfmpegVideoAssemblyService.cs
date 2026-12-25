@@ -51,7 +51,7 @@ namespace LagoVista.VideoAssembly
                 var segments = new List<VideoAssemblySegment>();
                 long totalInputBytes = 0;
                 double totalDurationSeconds = 0;
-                var assemblyStartedUtc = DateTimeOffset.TryParse(request.WorkerStartedUtc, out var startedUtc) ? startedUtc : DateTimeOffset.UtcNow;
+
 
                 for (var index = 0; index < request.Blocks.Count; index++)
                 {
@@ -87,11 +87,11 @@ namespace LagoVista.VideoAssembly
                     {
                         var segment = segments[index];
                         var followingSeconds = totalDurationSeconds - normalizedDurationSeconds - segment.DurationSeconds;
-                        if (followingSeconds < 3)
+                        if (followingSeconds < 3 && !String.IsNullOrWhiteSpace(request.ProductionCode))
                         {
                             segment.StampPath = segment.SubtitlePath + ".stamp.ass";
                             var stamp = _subtitleBuilder.BuildAssemblyStamp(segment.DurationSeconds, segment.FrameWidth, segment.FrameHeight,
-                                assemblyStartedUtc, request.ProcessorVersion, followingSeconds);
+                                request.ProductionCode, followingSeconds);
                             await File.WriteAllTextAsync(segment.StampPath, stamp, executionTimeout.Token);
                         }
                         await NormalizeAsync(request.OrganizationId, segments[index], index + 1, segments.Count, normalizedDurationSeconds, totalDurationSeconds, progress, executionTimeout.Token);

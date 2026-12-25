@@ -28,9 +28,8 @@ namespace LagoVista.MediaServices.MediaTests
         public void StampSpansFourSecondBlockAndOneSecondOutro()
         {
             var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
-            var started = DateTimeOffset.UtcNow;
-            StringAssert.Contains(builder.BuildAssemblyStamp(4, 1280, 720, started, "1", 1), "Dialogue: 10,0:00:02.00,");
-            StringAssert.Contains(builder.BuildAssemblyStamp(1, 1280, 720, started, "1"), "Dialogue: 10,0:00:00.00,");
+            StringAssert.Contains(builder.BuildAssemblyStamp(4, 1280, 720, "AT-7F3C92", 1), "Dialogue: 10,0:00:02.00,");
+            StringAssert.Contains(builder.BuildAssemblyStamp(1, 1280, 720, "AT-7F3C92"), "Dialogue: 10,0:00:00.00,");
         }
 
         [DataTestMethod]
@@ -40,9 +39,9 @@ namespace LagoVista.MediaServices.MediaTests
         public async Task AssemblyStampAppearsOnlyInFinalThreeSeconds(int width, int height, int seconds)
         {
             var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
-            var doc = builder.BuildAssemblyStamp(seconds, width, height,
-                new DateTimeOffset(2026, 12, 24, 22, 31, 36, TimeSpan.Zero), "7.1.174");
-            StringAssert.Contains(doc, "2026-12-24 05:31:36 PM EST | Assembler v7.1.174");
+            var doc = builder.BuildAssemblyStamp(seconds, width, height, "AT-7F3C92");
+            StringAssert.Contains(doc, "AT-7F3C92");
+            Assert.IsFalse(doc.Contains("Assembler"));
             var path = System.IO.Path.GetTempFileName();
             try
             {
@@ -65,7 +64,7 @@ namespace LagoVista.MediaServices.MediaTests
                 for (int frame = 0; frame < seconds; frame++)
                 {
                     int bright = 0;
-                    for (int y = height * 9 / 10; y < height; y++)
+                    for (int y = height * 8 / 10; y < height; y++)
                         for (int x = width / 3; x < width; x++)
                             if (pixels[frame * stride + (y * width + x) * 3] > 200) bright++;
                     Assert.AreEqual(frame >= Math.Max(0, seconds - 3), bright > 20, $"Frame {frame}");

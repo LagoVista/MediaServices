@@ -86,6 +86,7 @@ namespace LagoVista.VideoAssembly.Contracts
 
     public sealed class VideoAssemblyRequest
     {
+        public string ProductionCode { get; set; }
         public string WorkerStartedUtc { get; set; }
         public string ProcessorVersion { get; set; }
         public string WorkerInstance { get; set; }

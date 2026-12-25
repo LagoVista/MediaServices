@@ -53,6 +53,11 @@ namespace LagoVista.MediaServices.CloudRepos
             return QueryAsync(composition => composition.Blocks.Any(block => block.MediaResource.Id == mediaResourceId) && (composition.IsPublic || composition.OwnerOrganization.Id == orgId));
         }
 
+        public async Task<bool> ProductionCodeInUseAsync(string code, string orgId)
+        {
+            return (await QueryAsync(c => c.OwnerOrganization.Id == orgId && c.AssemblyHistory.Any(a => a.ProductionCode == code))).Any();
+        }
+
         public async Task<bool> QueryKeyInUseAsync(string key, string orgId)
         {
             return (await QueryAsync(composition => composition.Key == key && (composition.OwnerOrganization.Id == orgId || composition.IsPublic))).Any();
