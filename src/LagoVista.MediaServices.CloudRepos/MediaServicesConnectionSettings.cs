@@ -33,8 +33,8 @@ namespace LagoVista.MediaServices.CloudRepos
             var iconStorageSection = configuration.GetSection("IconStorageConnection");
             IconStorageConnection = new ConnectionSettings()
             {
-                AccountId = configuration.Require("AccountId"),
-                AccessKey = configuration.Require("AccessKey"),
+                AccountId = iconStorageSection.Require("AccountId"),
+                AccessKey = iconStorageSection.Require("AccessKey"),
             };
 
             var imageSearchSection = configuration.GetSection("ImageSearch");

@@ -41,11 +41,11 @@ namespace LagoVista.MediaServices.Rest.Controllers
         [SystemAdmin]
         [ConfirmedUser]
         [Authorize]
-        [McpEndpoint("semantic-icon-generate", FamilyId = "sys", DevOnly = true, Description = "Generate and publish a semantic icon using the existing style and pipeline. Requires an explicitly configured isolated DEV icon storage account. Returns published asset URLs and metadata; does not change menus.")]
+        [McpEndpoint("semantic-icon-generate", FamilyId = "sys", DevOnly = true, Description = "Generate and publish a semantic icon using the existing style and pipeline. Requires an explicitly authorized icon storage account. Shared catalog assets are visible to DEV and LIVE. Returns published asset URLs and metadata; does not change menus.")]
         [HttpPost("/sys/api/media/icons/semantic/generate")]
         public Task<InvokeResult<LagoVistaIconPublishResult>> GenerateMcpAsync([FromBody] LagoVistaIconGenerationRequest request)
         {
-            if (!HasIsolatedMcpStorage())
+            if (!HasAuthorizedMcpStorage())
                 return Task.FromResult(InvokeResult<LagoVistaIconPublishResult>.FromError(McpStorageError));
 
             if (request != null)
@@ -56,11 +56,11 @@ namespace LagoVista.MediaServices.Rest.Controllers
         [SystemAdmin]
         [ConfirmedUser]
         [Authorize]
-        [McpEndpoint("semantic-icon-publish", FamilyId = "sys", DevOnly = true, Description = "Publish an existing semantic icon image via the existing publisher in isolated DEV icon storage. Returns published asset URLs and metadata; does not change menus.")]
+        [McpEndpoint("semantic-icon-publish", FamilyId = "sys", DevOnly = true, Description = "Publish an existing semantic icon image via the existing publisher in explicitly authorized icon storage. Returns published asset URLs and metadata; does not change menus.")]
         [HttpPost("/sys/api/media/icons/semantic/publish")]
         public Task<InvokeResult<LagoVistaIconPublishResult>> PublishMcpAsync([FromBody] LagoVistaIconAssetPublishRequest request)
         {
-            if (!HasIsolatedMcpStorage())
+            if (!HasAuthorizedMcpStorage())
                 return Task.FromResult(InvokeResult<LagoVistaIconPublishResult>.FromError(McpStorageError));
 
             if (request != null)
@@ -75,23 +75,26 @@ namespace LagoVista.MediaServices.Rest.Controllers
         [SystemAdmin]
         [ConfirmedUser]
         [Authorize]
-        [McpEndpoint("semantic-icon-instance-generate", FamilyId = "sys", DevOnly = true, Description = "Generate an instance icon with existing entity metadata and organization namespace in isolated DEV storage. Use the returned actual asset URL in DEV, not a production storage reference. Does not apply the icon to the entity.")]
+        [McpEndpoint("semantic-icon-instance-generate", FamilyId = "sys", DevOnly = true, Description = "Generate an instance icon with existing entity metadata and organization namespace in explicitly authorized icon storage. Shared catalog icons retain their portable lago-icon reference. Does not apply the icon to the entity.")]
         [HttpPost("/sys/api/media/icons/semantic/instance/generate")]
         public async Task<InvokeResult<LagoVistaGeneratedInstanceIconResult>> GenerateMcpInstanceAsync([FromBody] LagoVistaGeneratedInstanceIconRequest request)
         {
-            if (!HasIsolatedMcpStorage())
+            if (!HasAuthorizedMcpStorage())
                 return InvokeResult<LagoVistaGeneratedInstanceIconResult>.FromError(McpStorageError);
 
             var result = await GenerateInstanceIconAsync(request);
-            if (result.Successful && result.Result != null)
+            if (result.Successful && result.Result != null && !LagoVistaIconMcpStorageGuard.IsSharedCatalogAccount(_settings.IconStorageConnection?.AccountId))
                 result.Result.IconReference = result.Result.PreviewUrl;
             return result;
         }
 
-        private const string McpStorageError = "Semantic icon MCP writes require an explicitly configured isolated DEV icon storage account. No asset was written.";
+        private const string McpStorageError = "Semantic icon MCP writes require a matching authorized storage account and configured write credentials. Configure SemanticIcons:AuthorizedMcpStorageAccount and IconStorageConnection. No asset was written.";
 
-        private bool HasIsolatedMcpStorage()
-            => LagoVistaIconMcpStorageGuard.IsIsolatedDevAccount(_settings.IconStorageConnection?.AccountId, _configuration["SemanticIcons:DevMcpStorageAccount"]);
+        private bool HasAuthorizedMcpStorage()
+            => !String.IsNullOrWhiteSpace(_settings.IconStorageConnection?.AccessKey)
+                && LagoVistaIconMcpStorageGuard.IsAuthorizedMcpAccount(_settings.IconStorageConnection?.AccountId,
+                    _configuration["SemanticIcons:AuthorizedMcpStorageAccount"],
+                    _configuration["SemanticIcons:DevMcpStorageAccount"]);
 
         [HttpPost("/api/media/icons/semantic/prompt")]
         public InvokeResult<string> BuildPrompt([FromBody] LagoVistaIconGenerationRequest request)
