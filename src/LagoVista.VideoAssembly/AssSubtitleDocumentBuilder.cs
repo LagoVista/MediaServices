@@ -70,7 +70,8 @@ namespace LagoVista.VideoAssembly
                     var endSeconds = Math.Min(blockDurationSeconds, Math.Max(startSeconds + 0.01, requestedEndSeconds));
                     if (startSeconds >= blockDurationSeconds) continue;
 
-                    var weight = label.Bold ? 800 : 400;
+                    var lato = String.Equals(_options.FontFamily, "Lato", StringComparison.OrdinalIgnoreCase);
+                    var weight = label.Bold ? (lato ? 700 : 800) : 400;
                     var color = ConvertColor(label.Color);
                     var effectColor = ConvertColor(label.EffectColor);
                     var alignment = ResolveAlignment(label.Alignment);
@@ -86,7 +87,10 @@ namespace LagoVista.VideoAssembly
                     var eventMargins = $"{margin},{rightMargin},0";
                     var size = widths != null && widths.TryGetValue(label, out var measured)
                         ? FitFontSize(label, frameWidth, measured) : label.FontSize;
-                    var baseOverrides = $"\\an{alignment}\\pos({label.X},{label.Y})\\fn{EscapeOverride(_options.FontFamily)}\\b{weight}\\fs{size}\\q{(wrap ? 1 : 2)}";
+                    // libass sizes by ascent + descent. Lato's 2400 design units span 2000 units/em.
+                    // Apply once to both measurement and final output, leaving the authored CSS size intact.
+                    var assSize = (lato ? size * 1.2 : size).ToString("0.###", CultureInfo.InvariantCulture);
+                    var baseOverrides = $"\\an{alignment}\\pos({label.X},{label.Y})\\fn{EscapeOverride(_options.FontFamily)}\\b{weight}\\fs{assSize}\\q{(wrap ? 1 : 2)}";
 
                     switch (label.Effect)
                     {

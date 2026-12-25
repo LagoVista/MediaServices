@@ -201,13 +201,13 @@ namespace LagoVista.MediaServices.MediaTests
             var block = new Renderer.VideoAssemblyBlock { Labels = new List<Renderer.VideoAssemblyTextLabel> { label } };
             var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
             var doc = builder.Build(block, 5, width, height);
-            StringAssert.Contains(doc, @"\b800\fs92\q1");
+            StringAssert.Contains(doc, @"\fnLato\b700\fs110.4\q1");
             StringAssert.Contains(doc, @"How Your AppTrex\NAccount Works\NNo credit card required.");
             StringAssert.Contains(doc, $",Default,,{(width - maxWidth) / 2},{width - maxWidth - (width - maxWidth) / 2},0,,");
             Assert.AreEqual(92, LagoVista.VideoAssembly.AssSubtitleDocumentBuilder.FitFontSize(label, width, width * 2));
             label.MaxWidth = null;
             Assert.AreEqual(92, LagoVista.VideoAssembly.AssSubtitleDocumentBuilder.FitFontSize(label, width, width * 2));
-            StringAssert.Contains(builder.Build(block, 5, width, height), @"\fs92\q2");
+            StringAssert.Contains(builder.Build(block, 5, width, height), @"\fs110.4\q2");
         }
 
         [DataTestMethod]
@@ -725,7 +725,10 @@ namespace LagoVista.MediaServices.MediaTests
                 Assert.AreEqual(456, label.Y);
                 Assert.AreEqual(42, label.FontSize);
             }
-            await Check(localId, localAudioId, 0.37);
+            await Check(templateId, localAudioId, 0.37);
+            template.BackgroundMediaResource = null;
+            await Check(defaultId, localAudioId, 0.37);
+            template.BackgroundMediaResource = EntityHeader.Create(templateId, "Template");
             local.BackgroundMediaResource = null;
             local.BackgroundAudioMediaResource = null;
             local.ShowAiGeneratedCharacter = true; // A manually styled label must not be duplicated.

@@ -1125,6 +1125,8 @@ namespace LagoVista.MediaServices.Managers
                         resolved.DurationSeconds = block.DurationSeconds;
                     if (block.Type == VideoCompositionBlockType.Video)
                         TrexelVideoCompositionTemplateRefresh.PreservePresenterTimeline(resolved, block);
+                    // A linked block's cached background must never override the current template.
+                    resolved.BackgroundMediaResource = template.Block.BackgroundMediaResource;
                 }
 
                 if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
@@ -1145,7 +1147,7 @@ namespace LagoVista.MediaServices.Managers
 
             // A standalone scene video is itself the background. Only presenter scenes
             // (including existing explicitly positioned sources) inherit the composition background.
-            if (sourceMedia == null ||
+            if (!String.IsNullOrWhiteSpace(block.SourceBlockTemplate?.Id) || sourceMedia == null ||
                 block.Role == VideoCompositionBlockRole.Content ||
                 String.Equals(sourceMedia.SourceEntityType, nameof(VideoProduction), StringComparison.OrdinalIgnoreCase) ||
                 block.PresenterScale != 1.0 || block.PresenterPositionX != 0.5 || block.PresenterPositionY != 0.5)
