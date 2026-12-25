@@ -715,6 +715,8 @@ namespace LagoVista.MediaServices.Models
                     content.AppendLine($"effectColor={NormalizeHashValue(label.EffectColor)}");
                     content.AppendLine($"alignment={label.Alignment}");
                     content.AppendLine($"maxWidth={NormalizeHashValue(label.MaxWidth)}");
+                    if (label.MinimumFontSize.HasValue || label.MaximumLines.HasValue || label.MaximumTextHeight.HasValue)
+                        content.AppendLine($"fit={label.MinimumFontSize}/{label.MaximumLines}/{label.MaximumTextHeight}");
                     content.AppendLine($"delaySeconds={NormalizeHashValue(label.DelaySeconds)}");
                     content.AppendLine($"visibleDurationSeconds={NormalizeHashValue(label.VisibleDurationSeconds)}");
                     content.AppendLine($"fadeInSeconds={NormalizeHashValue(label.FadeInSeconds)}");
@@ -912,6 +914,8 @@ namespace LagoVista.MediaServices.Models
 
         // Null for a standalone copied block; set for a live block-template reference.
         public EntityHeader SourceBlockTemplate { get; set; }
+        public EntityHeader CustomizedFromTemplate { get; set; }
+        public string BlockTemplateRevision { get; set; }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_Key, FieldType: FieldTypes.Text, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public string Key { get; set; }
@@ -1258,6 +1262,9 @@ namespace LagoVista.MediaServices.Models
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionTextLabel_FontSize, FieldType: FieldTypes.Integer, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public int FontSize { get; set; } = 48;
+        public int? MinimumFontSize { get; set; }
+        public int? MaximumLines { get; set; }
+        public int? MaximumTextHeight { get; set; }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionTextLabel_Bold, FieldType: FieldTypes.CheckBox, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
         public bool Bold { get; set; }

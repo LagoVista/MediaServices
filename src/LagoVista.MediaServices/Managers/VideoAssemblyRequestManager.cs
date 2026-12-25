@@ -172,25 +172,14 @@ namespace LagoVista.MediaServices.Managers
                 return masterResult.ToInvokeResult<VideoAssemblyPreparationResult>();
 
             var snapshots = new List<AssemblyBlockSnapshot>();
+            PreserveCustomBlocks(effectiveComposition, composition);
             var resolveResult = await ResolveReferencedBlocksAsync(effectiveComposition, org, user, cancellationToken, snapshots);
             if (!resolveResult.Successful)
             {
                 return resolveResult.ToInvokeResult<VideoAssemblyPreparationResult>();
             }
 
-            if (effectiveComposition.SourceCompositionTemplateVersion == composition.SourceCompositionTemplateVersion)
-            {
-                PreserveSavedLabelLayout(effectiveComposition, composition);
-                foreach (var block in effectiveComposition.Blocks.Where(b => b.Type == VideoCompositionBlockType.Video))
-                {
-                    var original = composition.Blocks.FirstOrDefault(b => b.Id == block.Id);
-                    if (original?.PresenterAutoFit.HasValue == true)
-                        TrexelVideoCompositionTemplateRefresh.CopyPresenterLayout(block, original);
-                    else if (original?.ShowAiGeneratedCharacter.HasValue == true)
-                        block.ShowAiGeneratedCharacter = original.ShowAiGeneratedCharacter;
-                }
-            }
-
+            // Linked layout comes entirely from the resolved block.
             effectiveComposition.CollectTemplateFields();
 
             if (TrexelVideoDisclosurePolicy.AppliesTo(effectiveComposition) &&
@@ -1065,19 +1054,16 @@ namespace LagoVista.MediaServices.Managers
             return String.IsNullOrWhiteSpace(error) ? InvokeResult.Success : InvokeResult.FromError(error);
         }
 
-        // A same-version assembly renders the saved authoring revision, not older label geometry
-        // from a referenced template. A new master version still intentionally applies its design.
-        private static void PreserveSavedLabelLayout(VideoComposition effective, VideoComposition saved)
+        private static void PreserveCustomBlocks(VideoComposition effective, VideoComposition saved)
         {
-            foreach (var block in effective.Blocks.Where(b => b.Role == VideoCompositionBlockRole.Intro ||
-                b.Role == VideoCompositionBlockRole.CallToAction))
+            foreach (var custom in saved.Blocks.Where(b => b?.CustomizedFromTemplate?.Id != null && b.SourceBlockTemplate == null))
             {
-                var original = saved.Blocks.FirstOrDefault(b => b.Id == block.Id);
-                if (original?.CompositionLabels?.Count > 0)
-                    block.CompositionLabels = JsonConvert.DeserializeObject<List<VideoCompositionTextLabel>>(
-                        JsonConvert.SerializeObject(original.CompositionLabels));
+                var index = effective.Blocks.FindIndex(b => b.Id == custom.Id);
+                if (index >= 0)
+                    effective.Blocks[index] = JsonConvert.DeserializeObject<VideoCompositionBlock>(JsonConvert.SerializeObject(custom));
             }
         }
+
 
         private async Task<InvokeResult> ResolveReferencedBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, List<AssemblyBlockSnapshot> snapshots)
         {
@@ -1126,6 +1112,7 @@ namespace LagoVista.MediaServices.Managers
                 resolved.SortOrder = block.SortOrder;
                 resolved.SourceBlockTemplate = block.SourceBlockTemplate;
                 resolved.Role = block.Role;
+                if (block.AudioMediaResource?.Id != null) resolved.AudioMediaResource = block.AudioMediaResource;
                 if (block.Role == VideoCompositionBlockRole.Content || (block.Type == VideoCompositionBlockType.Video &&
                     block.PresenterAutoFit.HasValue && !String.IsNullOrWhiteSpace(block.MediaResource?.Id)))
                 {
@@ -1531,16 +1518,59 @@ namespace LagoVista.MediaServices.Managers
             return pendingRevision;
         }
 
+        // Lato advance widths in thousandths of an em, printable ASCII starting at space.
+        private static readonly int[] RegularWidths = { 193,343,397,580,580,786,703,230,300,300,400,580,212,347,212,373,580,580,580,580,580,580,580,580,580,580,252,252,580,580,580,398,822,680,647,685,753,581,566,734,756,307,444,681,514,920,756,798,611,798,644,530,590,730,680,1019,643,629,624,300,375,300,580,394,307,507,559,467,559,524,337,511,556,256,254,524,256,821,556,556,552,559,403,434,373,556,512,766,504,512,462,300,300,300,580 };
+        private static readonly int[] BoldWidths = { 193,360,422,580,580,803,714,238,300,300,400,580,225,359,225,387,580,580,580,580,580,580,580,580,580,580,265,265,580,580,580,420,822,710,652,670,748,572,562,723,756,314,437,698,517,930,756,800,625,800,655,536,595,728,710,1046,679,654,617,300,390,300,580,394,319,524,570,477,570,534,350,518,568,271,269,552,271,842,568,568,566,570,408,437,387,568,534,791,540,534,470,300,300,300,580 };
+
+        private static (string Text, int Size) FitBoundText(VideoCompositionTextLabel label, string text)
+        {
+            if (String.IsNullOrWhiteSpace(text) || !(label.MaxWidth > 0) ||
+                !(label.MinimumFontSize > 0 || label.MaximumLines > 0 || label.MaximumTextHeight > 0))
+                return (text, label.FontSize);
+            var widths = label.Bold ? BoldWidths : RegularWidths;
+            var floor = Math.Min(label.FontSize, Math.Max(8, label.MinimumFontSize ?? (int)Math.Ceiling(label.FontSize * .6)));
+            for (var size = label.FontSize; size >= floor; size--)
+            {
+                var lines = new List<string>();
+                bool fits = true;
+                foreach (var paragraph in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+                {
+                    var line = "";
+                    var length = 0;
+                    foreach (var word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var advance = word.Sum(c => c >= 32 && c <= 126 ? widths[c - 32] : 1000);
+                        if (length > 0 && (length + widths[0] + advance) * (double)size > label.MaxWidth.Value * 1000.0)
+                        {
+                            lines.Add(line);
+                            line = "";
+                            length = 0;
+                        }
+                        if (length > 0) { line += " "; length += widths[0]; }
+                        line += word;
+                        length += advance;
+                        if (length * (double)size > label.MaxWidth.Value * 1000.0) fits = false;
+                    }
+                    lines.Add(line);
+                }
+                if (size == floor || (fits && (!(label.MaximumLines > 0) || lines.Count <= label.MaximumLines.Value)
+                    && (!(label.MaximumTextHeight > 0) || lines.Count * size * 1.1 <= label.MaximumTextHeight.Value)))
+                    return (String.Join("\n", lines), size);
+            }
+            return (text, label.FontSize);
+        }
+
         private static VideoAssemblyTextLabel CreateAssemblyLabel(VideoComposition composition, VideoCompositionTextLabel label)
         {
             if (label == null) return null;
+            var fit = FitBoundText(label, ResolveCompositionLabelText(composition, label));
             return new VideoAssemblyTextLabel
             {
-                Text = ResolveCompositionLabelText(composition, label),
+                Text = fit.Text,
                 BulletIconKey = label.BulletIconKey,
                 X = label.X,
                 Y = label.Y,
-                FontSize = label.FontSize,
+                FontSize = fit.Size,
                 Bold = label.Bold,
                 Color = label.Color,
                 Effect = label.Effect == VideoCompositionTextEffect.DropShadow
