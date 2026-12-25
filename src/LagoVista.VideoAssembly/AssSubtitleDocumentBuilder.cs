@@ -47,6 +47,7 @@ namespace LagoVista.VideoAssembly
             var document = new StringBuilder();
             document.AppendLine("[Script Info]");
             document.AppendLine("ScriptType: v4.00+");
+            document.AppendLine("Kerning: yes");
             document.AppendLine($"PlayResX: {frameWidth}");
             document.AppendLine($"PlayResY: {frameHeight}");
             document.AppendLine("ScaledBorderAndShadow: yes");

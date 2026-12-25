@@ -300,6 +300,7 @@ namespace LagoVista.MediaServices.Managers
             var validationComposition = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(effectiveComposition));
             foreach (var block in validationComposition.Blocks)
             {
+                block.MediaResource = ResolveSlideSource(effectiveComposition, block);
                 block.SourceBlockTemplate = null;
                 block.CompositionLabels = (block.CompositionLabels ?? new List<VideoCompositionTextLabel>()).Where(label => label != null).ToList();
                 foreach (var label in block.CompositionLabels)
@@ -1140,6 +1141,15 @@ namespace LagoVista.MediaServices.Managers
             return result;
         }
 
+        // Image slides render their backing image as the primary source. Video
+        // blocks retain the presenter as source and resolve a separate backdrop.
+        private static EntityHeader ResolveSlideSource(VideoComposition composition, VideoCompositionBlock block)
+        {
+            if (block.Type == VideoCompositionBlockType.Video) return block.MediaResource;
+            if (!String.IsNullOrWhiteSpace(block.BackgroundMediaResource?.Id)) return block.BackgroundMediaResource;
+            return !String.IsNullOrWhiteSpace(block.MediaResource?.Id) ? block.MediaResource : composition.BackgroundMediaResource;
+        }
+
         private static EntityHeader ResolveBlockBackground(VideoComposition composition, VideoCompositionBlock block, MediaResource sourceMedia)
         {
             if (block.Type != VideoCompositionBlockType.Video) return null;
@@ -1167,14 +1177,15 @@ namespace LagoVista.MediaServices.Managers
 
                 VideoAssemblySource source = null;
                 MediaResource sourceMedia = null;
-                var hasSource = block.MediaResource != null && !String.IsNullOrWhiteSpace(block.MediaResource.Id);
+                var slideSource = ResolveSlideSource(composition, block);
+                var hasSource = slideSource != null && !String.IsNullOrWhiteSpace(slideSource.Id);
 
                 if (hasSource)
                 {
-                    var mediaResource = await _mediaServicesManager.GetMediaResourceRecordAsync(block.MediaResource.Id, org, user);
+                    var mediaResource = await _mediaServicesManager.GetMediaResourceRecordAsync(slideSource.Id, org, user);
                     if (mediaResource == null)
                     {
-                        return InvokeResult<List<VideoAssemblyBlock>>.FromError($"Could not find media resource '{block.MediaResource.Id}' for block '{block.Key}'.");
+                        return InvokeResult<List<VideoAssemblyBlock>>.FromError($"Could not find media resource '{slideSource.Id}' for block '{block.Key}'.");
                     }
 
                     if (mediaResource.Status?.Value != MediaResourceStatus.Ready)

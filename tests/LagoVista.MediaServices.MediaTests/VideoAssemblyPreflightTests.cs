@@ -355,6 +355,7 @@ namespace LagoVista.MediaServices.MediaTests
             block.Labels[0].Text = "Short";
             var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
             var document = builder.Build(block, 5, width, height, new DateTime(2026, 12, 15), true);
+            StringAssert.Contains(document, "Kerning: yes");
             StringAssert.Contains(document, $"PlayResX: {width}");
             StringAssert.Contains(document, $"PlayResY: {height}");
             StringAssert.Contains(document, $"\\an8\\pos({width / 2},{height / 2})");
@@ -506,6 +507,24 @@ namespace LagoVista.MediaServices.MediaTests
                 Assert.AreEqual(Math.Min(width, expectedLeft + overlayWidth) - 1, (double)right, 2.0, "right");
                 Assert.AreEqual(Math.Min(height, expectedTop + overlayHeight) - 1, (double)bottom, 2.0, "bottom");
             }
+        }
+
+        [TestMethod]
+        public void SlideBackgroundUsesExplicitThenSlideThenComposition()
+        {
+            var composition = Composition(VideoProductionAspectRatio.Portrait9x16);
+            var block = composition.Blocks[0];
+            block.Type = VideoCompositionBlockType.Image;
+            composition.BackgroundMediaResource = EntityHeader.Create(TemplateId, "Composition");
+            var method = typeof(VideoAssemblyRequestManager).GetMethod("ResolveSlideSource", BindingFlags.NonPublic | BindingFlags.Static);
+            EntityHeader Resolve() => (EntityHeader)method.Invoke(null, new object[] { composition, block });
+            block.BackgroundMediaResource = EntityHeader.Create(MediaId, "Block");
+            Assert.AreSame(block.BackgroundMediaResource, Resolve());
+            block.BackgroundMediaResource = null;
+            Assert.AreSame(block.MediaResource, Resolve());
+            block.MediaResource = null;
+            Assert.AreSame(composition.BackgroundMediaResource, Resolve());
+            Assert.IsNull(block.MediaResource);
         }
 
         [TestMethod]
