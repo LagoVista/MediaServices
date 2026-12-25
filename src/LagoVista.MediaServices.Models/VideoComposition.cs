@@ -1343,6 +1343,15 @@ namespace LagoVista.MediaServices.Models
         }
     }
 
+    public sealed class AssemblyBlockSnapshot
+    {
+        public string BlockId { get; set; }
+        public string TemplateId { get; set; }
+        public string TemplateName { get; set; }
+        public string TemplateRevision { get; set; }
+        public string TemplateHash { get; set; }
+    }
+
     public sealed class VideoCompositionOperationReference
     {
         public string TemplateId { get; set; }
@@ -1362,6 +1371,7 @@ namespace LagoVista.MediaServices.Models
         public string Outcome { get; set; }
         public string CompletedUtc { get; set; }
         public int BlockCount { get; set; }
+        public List<AssemblyBlockSnapshot> BlockSnapshots { get; set; }
     }
 
     public sealed class VideoCompositionAssemblyState
