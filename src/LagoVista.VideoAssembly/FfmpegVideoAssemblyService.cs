@@ -85,6 +85,15 @@ namespace LagoVista.VideoAssembly
                 {
                     await TrackBlockAsync(request, index, "rendering_block", VideoAssemblyStage.NormalizingMedia, progress, async () =>
                     {
+                        var segment = segments[index];
+                        var followingSeconds = totalDurationSeconds - normalizedDurationSeconds - segment.DurationSeconds;
+                        if (followingSeconds < 3)
+                        {
+                            segment.StampPath = segment.SubtitlePath + ".stamp.ass";
+                            var stamp = _subtitleBuilder.BuildAssemblyStamp(segment.DurationSeconds, segment.FrameWidth, segment.FrameHeight,
+                                assemblyStartedUtc, request.ProcessorVersion, followingSeconds);
+                            await File.WriteAllTextAsync(segment.StampPath, stamp, executionTimeout.Token);
+                        }
                         await NormalizeAsync(request.OrganizationId, segments[index], index + 1, segments.Count, normalizedDurationSeconds, totalDurationSeconds, progress, executionTimeout.Token);
                         return true;
                     });
@@ -97,7 +106,6 @@ namespace LagoVista.VideoAssembly
                     await MixCompositionBackgroundAudioAsync(request.OrganizationId, request.BackgroundAudio, compositionBackgroundAudioPath, totalDurationSeconds, workspace, progress, executionTimeout.Token);
                 }
 
-                await StampAssemblyAsync(request, workspace, assemblyStartedUtc, executionTimeout.Token);
                 progress?.Report(new VideoAssemblyProgress { OrganizationId = request.OrganizationId, Stage = VideoAssemblyStage.InspectingMedia, Message = "Inspecting assembled output." });
                 var outputInspection = await _inspectionService.InspectAsync(workspace.OutputPath, executionTimeout.Token);
                 if (outputInspection.SizeBytes > request.Limits.MaxOutputFileBytes) throw new InvalidOperationException($"Output size of {outputInspection.SizeBytes} bytes exceeds the limit of {request.Limits.MaxOutputFileBytes} bytes.");
@@ -492,20 +500,6 @@ namespace LagoVista.VideoAssembly
             progress?.Report(new VideoAssemblyProgress { OrganizationId = organizationId, Stage = VideoAssemblyStage.NormalizingMedia, PercentComplete = 100, Message = $"Block {blockNumber} of {blockCount} - 100% done ({overallEnd}% overall normalization)", TotalDurationSeconds = (int)Math.Ceiling(segment.DurationSeconds) });
         }
 
-        private async Task StampAssemblyAsync(VideoAssemblyRequest request, VideoAssemblyWorkspace workspace, DateTimeOffset startedUtc, CancellationToken cancellationToken)
-        {
-            var inspection = await _inspectionService.InspectAsync(workspace.OutputPath, cancellationToken);
-            var subtitlePath = Path.Combine(workspace.RootPath, "assembly-stamp.ass");
-            var stampedPath = Path.Combine(workspace.RootPath, "output-stamped.mp4");
-            await File.WriteAllTextAsync(subtitlePath, _subtitleBuilder.BuildAssemblyStamp(inspection.DurationSeconds, inspection.Width, inspection.Height, startedUtc, request.ProcessorVersion), cancellationToken);
-            var fonts = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
-            var filter = $"subtitles=filename='{EscapeFilterPath(subtitlePath)}'{fonts}";
-            var arguments = $"-y -i {ProcessRunner.Quote(workspace.OutputPath)} -vf \"{filter}\" -map 0:v:0 -map 0:a? -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -c:a copy -movflags +faststart {ProcessRunner.Quote(stampedPath)}";
-            var result = await _processRunner.RunAsync(_options.FfmpegPath, arguments, cancellationToken: cancellationToken);
-            if (result.ExitCode != 0 || !File.Exists(stampedPath)) throw new InvalidOperationException($"FFmpeg failed while stamping assembled output. {result.StandardError}");
-            File.Move(stampedPath, workspace.OutputPath, true);
-        }
-
         private async Task ConcatenateAsync(string organizationId, IReadOnlyList<VideoAssemblySegment> segments, VideoAssemblyWorkspace workspace, IProgress<VideoAssemblyProgress> progress, CancellationToken cancellationToken)
         {
             await File.WriteAllLinesAsync(workspace.ConcatManifestPath, segments.Select(segment => $"file '{EscapeConcatPath(segment.NormalizedPath)}'").ToList(), cancellationToken);
@@ -795,6 +789,11 @@ namespace LagoVista.VideoAssembly
                 var fontDirectory = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
                 outputFilters.Add($"subtitles=filename='{EscapeFilterPath(segment.SubtitlePath)}'{fontDirectory}");
             }
+            if (File.Exists(segment.StampPath))
+            {
+                var fontDirectory = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
+                outputFilters.Add($"subtitles=filename='{EscapeFilterPath(segment.StampPath)}'{fontDirectory}");
+            }
 
             filters.Add($"{String.Join(",", outputFilters)}[vout]");
             filters.Add($"[{primaryAudioInput}:a]{BuildAudioFilter(segment)}[primarya]");
@@ -848,6 +847,11 @@ namespace LagoVista.VideoAssembly
             {
                 var fontDirectory = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
                 filters.Add($"subtitles=filename='{EscapeFilterPath(segment.SubtitlePath)}'{fontDirectory}");
+            }
+            if (File.Exists(segment.StampPath))
+            {
+                var fontDirectory = String.IsNullOrWhiteSpace(_options.FontDirectory) ? String.Empty : $":fontsdir='{EscapeFilterPath(_options.FontDirectory)}'";
+                filters.Add($"subtitles=filename='{EscapeFilterPath(segment.StampPath)}'{fontDirectory}");
             }
 
             return String.Join(",", filters);
@@ -931,6 +935,7 @@ namespace LagoVista.VideoAssembly
             public bool LoopSourceVideo { get; set; }
             public string NormalizedPath { get; set; }
             public string SubtitlePath { get; set; }
+            public string StampPath { get; set; }
             public long SourceSizeBytes { get; set; }
             public double DurationSeconds { get; set; }
             public MediaInspectionResult Inspection { get; set; }

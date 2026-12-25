@@ -24,6 +24,15 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public class VideoAssemblyPreflightTests
     {
+        [TestMethod]
+        public void StampSpansFourSecondBlockAndOneSecondOutro()
+        {
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            var started = DateTimeOffset.UtcNow;
+            StringAssert.Contains(builder.BuildAssemblyStamp(4, 1280, 720, started, "1", 1), "Dialogue: 10,0:00:02.00,");
+            StringAssert.Contains(builder.BuildAssemblyStamp(1, 1280, 720, started, "1"), "Dialogue: 10,0:00:00.00,");
+        }
+
         [DataTestMethod]
         [DataRow(1280, 720, 6)]
         [DataRow(720, 1280, 6)]
