@@ -261,17 +261,11 @@ namespace LagoVista.MediaServices.Managers
             var requestId = String.IsNullOrWhiteSpace(composition.AssemblyState?.RequestId) ? Guid.NewGuid().ToId().Value : composition.AssemblyState.RequestId;
             var attemptId = Guid.NewGuid().ToId().Value;
             var operationId = _operationJournal == null ? null : attemptId;
-            string productionCode;
-            do
-            {
-                productionCode = "AT-" + Guid.NewGuid().ToString("N").Substring(0, 6).ToUpperInvariant();
-            } while (await _videoCompositionRepo.ProductionCodeInUseAsync(productionCode, org.Id));
             var request = new VideoAssemblyRequest
             {
                 EngineeringOperationId = operationId,
                 RequestId = requestId,
                 AttemptId = attemptId,
-                ProductionCode = productionCode,
                 ProductionId = composition.Id,
                 OrganizationId = org.Id,
                 OutputWidth = effectiveComposition.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16 ? 1080
@@ -410,6 +404,12 @@ namespace LagoVista.MediaServices.Managers
                 composition.OutputMediaLibrary = outputMediaResource.MediaLibrary;
             }
 
+            string productionCode;
+            do
+            {
+                productionCode = "AT-" + Guid.NewGuid().ToString("N").Substring(0, 6).ToUpperInvariant();
+            } while (await _videoCompositionRepo.ProductionCodeInUseAsync(productionCode, org.Id));
+            request.ProductionCode = productionCode;
             var pendingRevision = PreparePendingRevision(outputMediaResource, user);
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY VIDEO DESTINATION CREATING] CompositionId={composition.Id}, MediaResourceId={outputMediaResource.Id}, StorageReferenceName={pendingRevision.StorageReferenceName}");
             var videoDestinationResult = await _videoProcessorStorageUrlService.CreateWriteDestinationAsync(org.Id, pendingRevision.StorageReferenceName, "video/mp4", VideoProcessorStorageUrlScope.Internal, cancellationToken);

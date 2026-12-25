@@ -135,7 +135,7 @@ namespace LagoVista.VideoAssembly
         public string BuildAssemblyStamp(double durationSeconds, int frameWidth, int frameHeight, string productionCode, double followingSeconds = 0)
         {
             var document = new StringBuilder(Build(new VideoAssemblyBlock(), durationSeconds, frameWidth, frameHeight));
-            var size = Math.Max(18, Math.Min(frameWidth, frameHeight) / 23);
+            var size = Math.Max(18, Math.Min(frameWidth, frameHeight) / 18);
             var pad = Math.Max(3, size / 6);
             var style = $"Style: Production,{_options.FontFamily},{size},&H00FFFFFF,&H00FFFFFF,&H28101010,&H28101010,-1,0,0,0,100,100,0,0,3,{pad},0,3,0,0,0,1";
             document.Replace("[Events]", style + Environment.NewLine + "[Events]");
