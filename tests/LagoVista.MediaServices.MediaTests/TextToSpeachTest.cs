@@ -67,5 +67,6 @@ namespace LagoVista.MediaServices.MediaTests
         public string HeyGenApiKey => throw new NotImplementedException();
 
         public IConnectionSettings IconStorageConnection => throw new NotImplementedException();
+        public string AuthorizedMcpStorageAccount => null;
     }
 }

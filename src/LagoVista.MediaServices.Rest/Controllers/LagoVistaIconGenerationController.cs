@@ -93,7 +93,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
         private bool HasAuthorizedMcpStorage()
             => !String.IsNullOrWhiteSpace(_settings.IconStorageConnection?.AccessKey)
                 && LagoVistaIconMcpStorageGuard.IsAuthorizedMcpAccount(_settings.IconStorageConnection?.AccountId,
-                    _configuration["SemanticIcons:AuthorizedMcpStorageAccount"],
+                    _settings.AuthorizedMcpStorageAccount,
                     _configuration["SemanticIcons:DevMcpStorageAccount"]);
 
         [HttpPost("/api/media/icons/semantic/prompt")]

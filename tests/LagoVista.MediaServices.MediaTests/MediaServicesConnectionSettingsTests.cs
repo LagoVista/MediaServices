@@ -15,6 +15,7 @@ namespace LagoVista.MediaServices.MediaTests
             {
                 ["IconStorageConnection:AccountId"] = "lagoicons",
                 ["IconStorageConnection:AccessKey"] = "test-icon-key",
+                ["SemanticIcons:AuthorizedMcpStorageAccount"] = "lagoicons",
                 ["AccountId"] = "unrelated",
                 ["AccessKey"] = "unrelated-key",
                 ["DefaultTableStorage:Name"] = "table-storage",
@@ -25,6 +26,7 @@ namespace LagoVista.MediaServices.MediaTests
 
             Assert.AreEqual("lagoicons", settings.IconStorageConnection.AccountId);
             Assert.AreEqual("test-icon-key", settings.IconStorageConnection.AccessKey);
+            Assert.AreEqual("lagoicons", settings.AuthorizedMcpStorageAccount);
             Assert.AreEqual("table-storage", settings.MediaStorageConnection.AccountId);
             Assert.AreEqual("test-table-key", settings.MediaStorageConnection.AccessKey);
         }
@@ -44,6 +46,7 @@ namespace LagoVista.MediaServices.MediaTests
 
             Assert.IsNull(settings.IconStorageConnection.AccountId);
             Assert.IsNull(settings.IconStorageConnection.AccessKey);
+            Assert.IsNull(settings.AuthorizedMcpStorageAccount);
         }
     }
 }

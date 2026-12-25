@@ -59,5 +59,6 @@ namespace LagoVista.MediaServices.MediaTests
 
 
         public IConnectionSettings IconStorageConnection { get; set; }
+        public string AuthorizedMcpStorageAccount { get; set; }
     }
 }

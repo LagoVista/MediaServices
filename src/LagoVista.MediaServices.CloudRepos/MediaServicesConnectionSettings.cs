@@ -13,6 +13,8 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public IConnectionSettings IconStorageConnection { get; }
 
+        public string AuthorizedMcpStorageAccount { get; }
+
         public string ImageSearchUri { get; }
 
         public string ImageSearchClientId { get; }
@@ -36,6 +38,8 @@ namespace LagoVista.MediaServices.CloudRepos
                 AccountId = iconStorageSection.Require("AccountId"),
                 AccessKey = iconStorageSection.Require("AccessKey"),
             };
+
+            AuthorizedMcpStorageAccount = configuration.GetSection("SemanticIcons").Optional("AuthorizedMcpStorageAccount");
 
             var imageSearchSection = configuration.GetSection("ImageSearch");
             ImageSearchUri = imageSearchSection.Require("Uri");
