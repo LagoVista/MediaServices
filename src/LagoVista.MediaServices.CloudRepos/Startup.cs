@@ -42,6 +42,8 @@ namespace LagoVista.MediaServices.CloudRepos
             services.AddTransient<IMediaLibraryRepo, MediaLibraryRepo>();
             services.AddTransient<IImageFamilyRepo, ImageFamilyRepo>();
             services.AddTransient<IBrandStandardsRepo, BrandStandardsRepo>();
+            services.AddHttpClient("connection-provider-heygen")
+                .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false });
             services.AddTransient<IHeyGenVideoService, HeyGenVideoService>();
             services.AddScoped<LagoVista.UserAdmin.Interfaces.IConnectionProviderConnector, HeyGenConnectionProviderConnector>();
             services.AddTransient<ILagoVistaIconAssetPublisher, LagoVistaIconAssetPublisher>();

@@ -23,8 +23,8 @@ namespace LagoVista.MediaServices.Services
 {
     public class HeyGenVideoService : IHeyGenVideoService
     {
-        private readonly HttpClient _httpClient;
-        private readonly IMediaServicesConnectionSettings _settings;
+        private const string Standard = "video-avatar-standard-digital-twin";
+        private readonly IHeyGenExecution _execution;
         private readonly IAdminLogger _adminLogger;
 
         private static readonly TimeSpan WebhookRegistrationLockDuration = TimeSpan.FromMinutes(2);
@@ -32,12 +32,9 @@ namespace LagoVista.MediaServices.Services
         private readonly ISecureStorage _secureStorage;
         private readonly ICacheProvider _cacheProvider;
 
-        public HeyGenVideoService(IHttpClientFactory httpClientFactory, IAdminLogger adminLogger, IMediaServicesConnectionSettings settings, ISecureStorage secureStorage, ICacheProvider cacheProvider)
+        public HeyGenVideoService(IHeyGenExecution execution, IAdminLogger adminLogger, ISecureStorage secureStorage, ICacheProvider cacheProvider)
         {
-            _httpClient = httpClientFactory.CreateClient();
-            _httpClient.BaseAddress = new Uri("https://api.heygen.com/");
-
-            _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            _execution = execution ?? throw new ArgumentNullException(nameof(execution));
             _adminLogger = adminLogger ?? throw new ArgumentNullException(nameof(adminLogger));
             _secureStorage = secureStorage ?? throw new ArgumentNullException(nameof(secureStorage));
             _cacheProvider = cacheProvider ?? throw new ArgumentNullException(nameof(cacheProvider));
@@ -158,10 +155,6 @@ namespace LagoVista.MediaServices.Services
 
         private async Task<InvokeResult<HeyGenWebhookRegistration>> CreateWebhookEndpointAsync(string callbackUrl, CancellationToken cancellationToken)
         {
-            if (String.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenWebhookRegistration>.FromError("HeyGen API key has not been configured.");
-            }
 
             var apiRequest = new HeyGenCreateWebhookEndpointRequest
             {
@@ -175,13 +168,14 @@ namespace LagoVista.MediaServices.Services
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "v3/webhooks/endpoints");
 
-            httpRequest.Headers.Add("x-api-key", _settings.HeyGenApiKey);
             httpRequest.Headers.Add("Idempotency-Key", HeyGenWebhookConstants.RegistrationIdempotencyKey);
 
             var requestJson = JsonConvert.SerializeObject(apiRequest);
             httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
-            using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+            var sent = await _execution.SendAsync(Standard, httpRequest, cancellationToken);
+            if (!sent.Successful) return sent.ToInvokeResult<HeyGenWebhookRegistration>();
+            using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
@@ -273,14 +267,9 @@ namespace LagoVista.MediaServices.Services
                 return InvokeResult<HeyGenVideoSubmission>.FromError("Transparent WebM output cannot include a HeyGen background.");
             }
 
-            if (String.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenVideoSubmission>.FromError("HeyGen API key has not been configured.");
-            }
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "v3/videos");
 
-            httpRequest.Headers.Add("x-api-key", _settings.HeyGenApiKey);
 
             var requestJson = JsonConvert.SerializeObject(request, new JsonSerializerSettings
             {
@@ -291,7 +280,9 @@ namespace LagoVista.MediaServices.Services
 
             httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
-            using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+            var sent = await _execution.SendAsync(string.Equals(request.Engine.Type, "avatar_v", StringComparison.OrdinalIgnoreCase) ? "video-avatar-premium" : Standard, httpRequest, cancellationToken);
+            if (!sent.Successful) return sent.ToInvokeResult<HeyGenVideoSubmission>();
+            using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
@@ -345,12 +336,7 @@ namespace LagoVista.MediaServices.Services
             using var multipartContent = new MultipartFormDataContent();
             using var streamContent = new StreamContent(stream);
 
-            if (string.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenAssetUploadResult>.FromError("HeyGen API key has not been configured.");
-            }
 
-            request.Headers.Add("x-api-key", _settings.HeyGenApiKey);
 
             if (!string.IsNullOrWhiteSpace(idempotencyKey))
             {
@@ -362,7 +348,9 @@ namespace LagoVista.MediaServices.Services
 
             request.Content = multipartContent;
 
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            var sent = await _execution.SendAsync("avatar-creation", request, cancellationToken);
+            if (!sent.Successful) return sent.ToInvokeResult<HeyGenAssetUploadResult>();
+            using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
@@ -400,19 +388,16 @@ namespace LagoVista.MediaServices.Services
                 return InvokeResult<HeyGenAvatarCreationResult>.FromError("Photo avatar asset ID is required.");
             }
 
-            if (string.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenAvatarCreationResult>.FromError("HeyGen API key has not been configured.");
-            }
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "v3/avatars");
 
-            httpRequest.Headers.Add("x-api-key", _settings.HeyGenApiKey);
 
             var requestJson = JsonConvert.SerializeObject(request);
             httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
-            using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+            var sent = await _execution.SendAsync(string.IsNullOrWhiteSpace(request.AvatarGroupId) ? "avatar-creation" : "avatar-look-creation", httpRequest, cancellationToken);
+            if (!sent.Successful) return sent.ToInvokeResult<HeyGenAvatarCreationResult>();
+            using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
@@ -457,16 +442,13 @@ namespace LagoVista.MediaServices.Services
                 return InvokeResult<HeyGenAvatarStatusResult>.FromError("HeyGen avatar ID is required.");
             }
 
-            if (string.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenAvatarStatusResult>.FromError("HeyGen API key has not been configured.");
-            }
 
             using var request = new HttpRequestMessage(HttpMethod.Get, $"v3/avatars/looks/{Uri.EscapeDataString(avatarId)}");
 
-            request.Headers.Add("x-api-key", _settings.HeyGenApiKey);
 
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            var sent = await _execution.SendAsync("avatar-look-creation", request, cancellationToken);
+            if (!sent.Successful) return sent.ToInvokeResult<HeyGenAvatarStatusResult>();
+            using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
@@ -492,19 +474,16 @@ namespace LagoVista.MediaServices.Services
 
         public async Task<InvokeResult<HeyGenVoiceListResult>> GetVoicesAsync(HeyGenVoiceListRequest request, CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenVoiceListResult>.FromError("HeyGen API key has not been configured.");
-            }
 
             var url = BuildVoiceListUrl(request);
 
             _adminLogger.Trace($"{this.Tag()} Request Url: {url}");
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Get, url);
-            httpRequest.Headers.Add("x-api-key", _settings.HeyGenApiKey);
 
-            using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+            var sent = await _execution.SendAsync("audio-generation", httpRequest, cancellationToken);
+            if (!sent.Successful) return sent.ToInvokeResult<HeyGenVoiceListResult>();
+            using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
@@ -631,10 +610,6 @@ namespace LagoVista.MediaServices.Services
                 return InvokeResult<HeyGenSpeechPreviewResult>.FromError("Preview text is required.");
             }
 
-            if (string.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenSpeechPreviewResult>.FromError("HeyGen API key has not been configured.");
-            }
 
             var language = String.IsNullOrWhiteSpace(request.Language) ? request.Locale : request.Language;
             var apiRequest = new HeyGenSpeechPreviewApiRequest
@@ -651,11 +626,12 @@ namespace LagoVista.MediaServices.Services
             async Task<(int Status, bool Successful, string Content)> SendSpeechAsync()
             {
                 using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "v3/voices/speech");
-                httpRequest.Headers.Add("x-api-key", _settings.HeyGenApiKey);
                 var requestJson = JsonConvert.SerializeObject(apiRequest, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
                 httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
-                using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+                var sent = await _execution.SendAsync("audio-generation", httpRequest, cancellationToken);
+                if (!sent.Successful) return (0, false, "HeyGen audio provider unavailable.");
+                using var response = sent.Result;
                 return ((int)response.StatusCode, response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
             }
 
@@ -769,16 +745,13 @@ namespace LagoVista.MediaServices.Services
                 return InvokeResult<HeyGenVideoDetails>.FromError("HeyGen video ID is required.");
             }
 
-            if (String.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-            {
-                return InvokeResult<HeyGenVideoDetails>.FromError("HeyGen API key has not been configured.");
-            }
 
             using var request = new HttpRequestMessage(HttpMethod.Get, $"v3/videos/{Uri.EscapeDataString(videoId)}");
 
-            request.Headers.Add("x-api-key", _settings.HeyGenApiKey);
 
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            var sent = await _execution.SendAsync(Standard, request, cancellationToken);
+            if (!sent.Successful) return sent.ToInvokeResult<HeyGenVideoDetails>();
+            using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
@@ -811,8 +784,6 @@ namespace LagoVista.MediaServices.Services
         {
             if (String.IsNullOrWhiteSpace(videoId))
                 return InvokeResult<HeyGenVideoChargeResult>.FromError("HeyGen video ID is required.");
-            if (String.IsNullOrWhiteSpace(_settings.HeyGenApiKey))
-                return InvokeResult<HeyGenVideoChargeResult>.FromError("HeyGen API key has not been configured.");
 
             // Request logs are retained for 12 months and accept a maximum 90-day range.
             // A known submission timestamp makes historical lookups inexpensive; older
@@ -905,8 +876,9 @@ namespace LagoVista.MediaServices.Services
             {
                 using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
                 {
-                    request.Headers.Add("x-api-key", _settings.HeyGenApiKey);
-                    var response = await _httpClient.SendAsync(request, cancellationToken);
+                    var sent = await _execution.SendAsync(Standard, request, cancellationToken);
+                    if (!sent.Successful) return sent.ToInvokeResult<HeyGenVideoChargeResult>();
+                    var response = sent.Result;
 
                     var statusCode = (int)response.StatusCode;
                     if (response.IsSuccessStatusCode ||

@@ -10,6 +10,14 @@ using System.Threading.Tasks;
 
 namespace LagoVista.MediaServices.MediaTests
 {
+    internal sealed class FixtureHeyGenExecution : IHeyGenExecution
+    {
+        private readonly HeyGenConnectionProviderConnector connector;
+        public FixtureHeyGenExecution(IHttpClientFactory factory) => connector = new HeyGenConnectionProviderConnector(factory);
+        public Task<LagoVista.Core.Validation.InvokeResult<HttpResponseMessage>> SendAsync(string key, HttpRequestMessage request, CancellationToken ct)
+            => connector.ExecuteAsync<HttpResponseMessage, HttpRequestMessage>("test-key", request, ct);
+    }
+
     [TestClass]
     public class HeyGenConnectionProviderTests
     {
