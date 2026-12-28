@@ -822,7 +822,9 @@ namespace LagoVista.MediaServices.Services
                     if (!String.IsNullOrWhiteSpace(token))
                         uri += $"&token={Uri.EscapeDataString(token)}";
 
-                    using (var response = await GetRequestLogWithRetryAsync(uri, cancellationToken))
+                    var logResult = await GetRequestLogWithRetryAsync(uri, cancellationToken);
+                    if (!logResult.Successful) return logResult.ToInvokeResult<HeyGenVideoChargeResult>();
+                    using (var response = logResult.Result)
                     {
                             var body = await response.Content.ReadAsStringAsync();
                             if (!response.IsSuccessStatusCode)
@@ -869,7 +871,7 @@ namespace LagoVista.MediaServices.Services
 
         // Retrying the read-only request log is safe: each attempt returns the same
         // provider charge evidence and cannot create a new video or billing event.
-        private async Task<HttpResponseMessage> GetRequestLogWithRetryAsync(string uri, CancellationToken cancellationToken)
+        private async Task<InvokeResult<HttpResponseMessage>> GetRequestLogWithRetryAsync(string uri, CancellationToken cancellationToken)
         {
             const int maxRetries = 3;
             for (var retry = 0; ; retry++)
@@ -877,7 +879,7 @@ namespace LagoVista.MediaServices.Services
                 using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
                 {
                     var sent = await _execution.SendAsync(Standard, request, cancellationToken);
-                    if (!sent.Successful) return sent.ToInvokeResult<HeyGenVideoChargeResult>();
+                    if (!sent.Successful) return sent;
                     var response = sent.Result;
 
                     var statusCode = (int)response.StatusCode;
@@ -885,7 +887,7 @@ namespace LagoVista.MediaServices.Services
                         retry >= maxRetries ||
                         (statusCode != 429 && (statusCode < 500 || statusCode > 599)))
                     {
-                        return response;
+                        return sent;
                     }
 
                     response.Dispose();

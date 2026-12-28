@@ -569,9 +569,9 @@ namespace LagoVista.MediaServices.Managers
 
             try
             {
-                await _billingEventRecorder.RecordUsageAsync(BillingEventType.VideoAvatarCreated, 1, $"HeyGen Video Avatar Look '{look.Name ?? look.Id}' is ready", avatar.OwnerOrganization, avatar.LastUpdatedBy);
-
-                look.BillingEventId = $"video-avatar-look:{avatar.Id}:{look.Id}".ToLowerInvariant();
+                var key = $"video-avatar-look:{avatar.Id}:{look.Id}".ToLowerInvariant();
+                var receipt = await _billingEventRecorder.RecordUsageAsync(BillingEventType.VideoAvatarCreated, 1, $"HeyGen Video Avatar Look '{look.Name ?? look.Id}' is ready", avatar.OwnerOrganization, avatar.LastUpdatedBy, key);
+                look.BillingEventId = receipt.ToString();
                 look.BilledUtc = UtcTimestamp.Now;
             }
             catch (Exception ex)
