@@ -6,6 +6,7 @@ using LagoVista.Core.Models.UIMetaData;
 using LagoVista.Core.PlatformSupport;
 using LagoVista.Core.Validation;
 using LagoVista.IoT.Logging.Loggers;
+using LagoVista.IoT.Billing.Models;
 using LagoVista.MediaServices.Interfaces;
 using LagoVista.MediaServices.Models;
 using LagoVista.MediaServices.Services;
@@ -41,6 +42,7 @@ namespace LagoVista.MediaServices.Managers
         private readonly IMediaServicesManager _mediaServicesManager;
         private readonly IVideoMediaImportManager _videoMediaImportManager;
         private readonly IBillingEventRecorder _billingEventRecorder;
+        private readonly IUsageCostReconciler _usageCostReconciler;
 
         private static readonly HttpClient PreviewAudioHttpClient = new HttpClient();
         private static readonly TimeSpan VimeoStatusPollingInterval = TimeSpan.FromSeconds(20);
@@ -51,12 +53,13 @@ namespace LagoVista.MediaServices.Managers
         private readonly ILogger _logger;
 
 
-        public VideoProductionManager(IVideoProductionRepo repo, IVideoAvatarManager videoAvatarManager, IHeyGenVideoService heyGenVideoService, IVimeoVideoService vimeoVideoService, IMediaServicesRepo mediaRepo, IMediaServicesManager mediaServicesManager, IVideoMediaImportManager videoMediaImportManager, IOrganizationLoaderRepo organizationLoaderRepo, ISecureStorage secureStorage, ICacheProvider cacheProvider, ICoreAppServices coreAppServices, IBillingEventRecorder billingEventRecorder) : base(coreAppServices)
+        public VideoProductionManager(IVideoProductionRepo repo, IVideoAvatarManager videoAvatarManager, IHeyGenVideoService heyGenVideoService, IVimeoVideoService vimeoVideoService, IMediaServicesRepo mediaRepo, IMediaServicesManager mediaServicesManager, IVideoMediaImportManager videoMediaImportManager, IOrganizationLoaderRepo organizationLoaderRepo, ISecureStorage secureStorage, ICacheProvider cacheProvider, ICoreAppServices coreAppServices, IBillingEventRecorder billingEventRecorder, IUsageCostReconciler usageCostReconciler) : base(coreAppServices)
         {
             _repo = repo ?? throw new NullReferenceException(nameof(repo));
             _videoAvatarManager = videoAvatarManager ?? throw new NullReferenceException(nameof(videoAvatarManager));
             _heyGenVideoService = heyGenVideoService ?? throw new NullReferenceException(nameof(heyGenVideoService));
             _billingEventRecorder = billingEventRecorder ?? throw new NullReferenceException(nameof(billingEventRecorder));
+            _usageCostReconciler = usageCostReconciler ?? throw new ArgumentNullException(nameof(usageCostReconciler));
             _vimeoVideoService = vimeoVideoService ?? throw new NullReferenceException(nameof(vimeoVideoService));
             _organizationLoaderRepo = organizationLoaderRepo ?? throw new NullReferenceException(nameof(organizationLoaderRepo));
             _secureStorage = secureStorage ?? throw new NullReferenceException(nameof(secureStorage));
@@ -1741,7 +1744,8 @@ namespace LagoVista.MediaServices.Managers
                             {
                                 run.ProviderChargeAmount = charge.Amount;
                                 run.ProviderChargeUnit = charge.Unit;
-                                run.ProviderChargeUsd = charge.AmountUsd;
+                                if (charge.AmountUsd.HasValue)
+                                    run.ProviderChargeUsd = charge.AmountUsd;
                             }
 
                             if (String.Equals(charge.JobStatus, "completed", StringComparison.OrdinalIgnoreCase) &&
@@ -1804,14 +1808,46 @@ namespace LagoVista.MediaServices.Managers
                 }
 
                 RecalculateProductionCosts(production);
+                // Keep provider evidence and event identities even if the asynchronous
+                // billing consumer has not delivered the original usage event yet.
                 await _repo.UpdateVideoProductionAsync(production);
                 await PublishVideoProductionUpdatedAsync(production);
+                if (!await ReconcileOriginalBillingCostsAsync(production, org, user, cancellationToken))
+                    return InvokeResult<VideoProduction>.FromError("One or more original HeyGen billing events are not available yet; retry cost reconciliation without submitting another render.");
                 return InvokeResult<VideoProduction>.Create(production);
             }
             finally
             {
                 await _cacheProvider.ReleaseLockAsync(lockKey, lockToken);
             }
+        }
+
+        private async Task<bool> ReconcileOriginalBillingCostsAsync(VideoProduction production, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
+        {
+            var reconciled = true;
+            if (!String.IsNullOrWhiteSpace(production.PreviewAudioBillingEventId) &&
+                !String.IsNullOrWhiteSpace(production.PreviewAudioRevisionId))
+            {
+                var key = $"heygen-audio:{org.Id}:{production.Id}:{production.PreviewAudioRevisionId}".ToLowerInvariant();
+                if (!Guid.TryParse(production.PreviewAudioBillingEventId, out var eventId) ||
+                    !await _usageCostReconciler.ReconcileAsync(eventId, key, BillingEventType.AudioGeneration.ToString(), null, org, user))
+                    reconciled = false;
+            }
+
+            foreach (var run in production.Runs.Where(item => item != null && !String.IsNullOrWhiteSpace(item.BillingEventId)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var quality = run.QualityAtSubmission?.Value ?? production.Quality?.Value ?? VideoProductionQuality.Standard;
+                var eventType = quality == VideoProductionQuality.Standard
+                    ? BillingEventType.VideoGenerationStandard
+                    : BillingEventType.VideoGenerationPremium;
+                var key = $"heygen-video-generation:{org.Id}:{production.Id}:{run.ProviderVideoId}".ToLowerInvariant();
+                if (!Guid.TryParse(run.BillingEventId, out var eventId) ||
+                    !await _usageCostReconciler.ReconcileAsync(eventId, key, eventType.ToString(), run.ProviderChargeUsd, org, user))
+                    reconciled = false;
+            }
+
+            return reconciled;
         }
 
         /// <summary>Operator-triggered best-effort backfill. Missing old charges do not stop the batch.</summary>
