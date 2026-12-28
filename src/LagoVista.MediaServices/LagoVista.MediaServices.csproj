@@ -5,7 +5,6 @@
   <ItemGroup>
     <PackageReference Include="LagoVista.UserAdmin" />
     <PackageReference Include="LagoVista.Core" />
-    <PackageReference Include="LagoVista.IoT.Billing.Models" />
     <PackageReference Include="LagoVista.CloudStorage" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="SixLabors.ImageSharp" />
