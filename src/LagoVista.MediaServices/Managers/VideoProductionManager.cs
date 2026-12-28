@@ -1812,7 +1812,7 @@ namespace LagoVista.MediaServices.Managers
                 await _repo.UpdateVideoProductionAsync(production);
                 await PublishVideoProductionUpdatedAsync(production);
                 if (!await ReconcileOriginalBillingCostsAsync(production, org, user, cancellationToken))
-                    return InvokeResult<VideoProduction>.FromError("One or more original HeyGen billing events are not available yet; retry cost reconciliation without submitting another render.");
+                    return InvokeResult<VideoProduction>.FromError("One or more original HeyGen billing events or historical rates could not be reconciled; inspect billing diagnostics using their event IDs and retry cost reconciliation without submitting another render.");
                 return InvokeResult<VideoProduction>.Create(production);
             }
             finally
@@ -1820,6 +1820,11 @@ namespace LagoVista.MediaServices.Managers
                 await _cacheProvider.ReleaseLockAsync(lockKey, lockToken);
             }
         }
+
+        private static DateTime? BillingTimestamp(string value) =>
+            DateTime.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out var timestamp) ? timestamp : (DateTime?)null;
 
         private async Task<bool> ReconcileOriginalBillingCostsAsync(VideoProduction production, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
         {
@@ -1829,7 +1834,7 @@ namespace LagoVista.MediaServices.Managers
             {
                 var key = $"heygen-audio:{org.Id}:{production.Id}:{production.PreviewAudioRevisionId}".ToLowerInvariant();
                 if (!Guid.TryParse(production.PreviewAudioBillingEventId, out var eventId) ||
-                    !await _usageCostReconciler.ReconcileAsync(eventId, key, BillingEventType.AudioGeneration.ToString(), null, org, user))
+                    !await _usageCostReconciler.ReconcileAsync(eventId, key, BillingEventType.AudioGeneration.ToString(), null, org, user, BillingTimestamp(production.PreviewAudioGeneratedUtc)))
                     reconciled = false;
             }
 
@@ -1842,7 +1847,7 @@ namespace LagoVista.MediaServices.Managers
                     : BillingEventType.VideoGenerationPremium;
                 var key = $"heygen-video-generation:{org.Id}:{production.Id}:{run.ProviderVideoId}".ToLowerInvariant();
                 if (!Guid.TryParse(run.BillingEventId, out var eventId) ||
-                    !await _usageCostReconciler.ReconcileAsync(eventId, key, eventType.ToString(), run.ProviderChargeUsd, org, user))
+                    !await _usageCostReconciler.ReconcileAsync(eventId, key, eventType.ToString(), run.ProviderChargeUsd, org, user, BillingTimestamp(run.CompletedUtc ?? production.CompletedUtc)))
                     reconciled = false;
             }
 
