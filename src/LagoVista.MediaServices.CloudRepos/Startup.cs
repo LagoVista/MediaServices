@@ -43,6 +43,7 @@ namespace LagoVista.MediaServices.CloudRepos
             services.AddTransient<IImageFamilyRepo, ImageFamilyRepo>();
             services.AddTransient<IBrandStandardsRepo, BrandStandardsRepo>();
             services.AddTransient<IHeyGenVideoService, HeyGenVideoService>();
+            services.AddScoped<LagoVista.UserAdmin.Interfaces.IConnectionProviderConnector, HeyGenConnectionProviderConnector>();
             services.AddTransient<ILagoVistaIconAssetPublisher, LagoVistaIconAssetPublisher>();
             services.AddTransient<ILagoVistaIconCatalogManager, LagoVistaIconCatalogManager>();
             services.AddSingleton<IMediaServicesConnectionSettings, MediaServicesConnectionSettings>();
