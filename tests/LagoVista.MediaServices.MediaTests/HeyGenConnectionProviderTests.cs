@@ -36,6 +36,25 @@ namespace LagoVista.MediaServices.MediaTests
             }
         }
 
+        [TestMethod]
+        public async Task ExecutionRestrictsDestinationAndRemovesCredential()
+        {
+            var handler = new Handler { Status = 200 };
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(x => x.CreateClient("connection-provider-heygen")).Returns(() => new HttpClient(handler, false));
+            var connector = new HeyGenConnectionProviderConnector(factory.Object);
+            using var external = new HttpRequestMessage(HttpMethod.Get, "https://example.org/v3/voices");
+            var denied = await connector.ExecuteAsync<HttpResponseMessage, HttpRequestMessage>("fixture-secret", external, default);
+            Assert.IsFalse(denied.Successful);
+            Assert.IsNull(handler.Uri);
+            using var local = new HttpRequestMessage(HttpMethod.Get, "v3/voices");
+            var sent = await connector.ExecuteAsync<HttpResponseMessage, HttpRequestMessage>("fixture-secret", local, default);
+            using var response = sent.Result;
+            Assert.IsTrue(sent.Successful);
+            Assert.AreEqual("fixture-secret", handler.Key);
+            Assert.IsFalse(local.Headers.Contains("x-api-key"));
+        }
+
         [DataTestMethod]
         [DataRow(200, false)]
         [DataRow(401, false)]

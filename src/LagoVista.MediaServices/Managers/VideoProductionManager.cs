@@ -2091,6 +2091,7 @@ namespace LagoVista.MediaServices.Managers
 
             return new HeyGenVideoRequest
             {
+                PremiumProvider = (production.Quality?.Value ?? VideoProductionQuality.Standard) != VideoProductionQuality.Standard,
                 Type = "avatar",
                 AvatarId = production.ProviderAvatarId,
                 AudioAssetId = audioAssetId,

@@ -8,6 +8,9 @@ namespace LagoVista.MediaServices.Models
 {
     public sealed class HeyGenVideoRequest
     {
+        [JsonIgnore]
+        public bool? PremiumProvider { get; set; }
+
         [JsonProperty("type")]
         public string Type { get; set; } = "avatar";
 

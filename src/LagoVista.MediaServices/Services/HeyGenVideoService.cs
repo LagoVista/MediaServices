@@ -280,7 +280,7 @@ namespace LagoVista.MediaServices.Services
 
             httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
-            var sent = await _execution.SendAsync(string.Equals(request.Engine.Type, "avatar_v", StringComparison.OrdinalIgnoreCase) ? "video-avatar-premium" : Standard, httpRequest, cancellationToken);
+            var sent = await _execution.SendAsync((request.PremiumProvider ?? string.Equals(request.Engine.Type, "avatar_v", StringComparison.OrdinalIgnoreCase)) ? "video-avatar-premium" : Standard, httpRequest, cancellationToken);
             if (!sent.Successful) return sent.ToInvokeResult<HeyGenVideoSubmission>();
             using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
