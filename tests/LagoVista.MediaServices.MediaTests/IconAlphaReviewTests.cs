@@ -57,6 +57,19 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void ClearsFaintExteriorNoiseButRetainsAntialiasing()
+        {
+            using var source = new Image<Rgba32>(100,100);
+            source[20,20] = new Rgba32(0,0,255,1);
+            source[21,20] = new Rgba32(0,0,255,85);
+            source[22,20] = new Rgba32(253,253,253,254);
+            IconLayout.Resize(source,100);
+            Assert.AreEqual(0,(int)source[20,20].A);
+            Assert.AreEqual(85,(int)source[21,20].A);
+            Assert.AreEqual(new Rgba32(255,255,255,255),source[22,20]);
+        }
+
+        [TestMethod]
         public void SemanticStyleRequiresOpaqueWhiteInside()
         {
             var request = new LagoVistaIconGenerationRequest { Meaning = "Audio library" };
