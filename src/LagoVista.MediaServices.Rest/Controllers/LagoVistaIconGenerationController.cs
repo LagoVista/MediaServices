@@ -101,7 +101,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
         [ConfirmedUser]
         [Authorize]
         [McpEndpoint("semantic-icon-review", FamilyId = "sys", DevOnly = true,
-            Description = "Generate one billable transparent icon for private review. Returns PNG preview, source alpha counts, provider and usage. No catalog or storage writes.")]
+            Description = "Generate one billable transparent icon for private review. Returns PNG preview, normalized master alpha counts, provider and usage. No catalog or storage writes.")]
         [HttpPost("/sys/api/media/icons/semantic/review")]
         public async Task<IActionResult> ReviewAsync([FromBody] LagoVistaIconGenerationRequest request)
         {
@@ -111,7 +111,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
             var result = await _iconGenerationManager.PrepareAsync(request, OrgEntityHeader, UserEntityHeader);
             if (!result.Successful) return BadRequest(result.Errors);
             var asset = result.Result;
-            using var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(asset.SourceImageData);
+            using var image = IconLayout.Render(asset.SourceImageData, true);
             var width = image.Width;
             var height = image.Height;
             var clear = new bool[height,width];
@@ -129,7 +129,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
             image.Metadata.ExifProfile = null;
             image.Metadata.XmpProfile = null;
             image.Metadata.IccProfile = null;
-            image.Mutate(ctx => ctx.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new SixLabors.ImageSharp.Size(192, 192) }));
+            IconLayout.Resize(image, 192);
             using var output = new System.IO.MemoryStream();
             await image.SaveAsync(output, new SixLabors.ImageSharp.Formats.Png.PngEncoder(), HttpContext.RequestAborted);
             Response.Headers["Cache-Control"] = "private, no-store";

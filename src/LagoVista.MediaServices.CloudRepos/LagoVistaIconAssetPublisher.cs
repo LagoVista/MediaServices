@@ -6,6 +6,8 @@ using LagoVista.MediaServices.Interfaces;
 using LagoVista.MediaServices.Models.Icons;
 using Newtonsoft.Json;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+using LagoVista.MediaServices.Managers;
 using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Processing;
 using System;
@@ -64,9 +66,10 @@ namespace LagoVista.MediaServices.CloudRepos
                     PublishedUtc = DateTime.UtcNow.ToString("o")
                 };
 
-                using (var sourceImage = Image.Load(publishRequest.SourceImageData))
+                var transparent = publishRequest.GenerationRequest.Background == LagoVistaIconBackground.Transparent;
+                using (var sourceImage = IconLayout.Render(publishRequest.SourceImageData, transparent))
                 {
-                    var sourceBytes = EncodeWebp(sourceImage);
+                    var sourceBytes = EncodeWebp(sourceImage, transparent);
                     var sourcePath = $"{versionPath}/source.webp";
                     var sourceUploadResult = await storage.AddFileAsync(PublicIconContainerName, sourcePath, sourceBytes, "image/webp", VersionedAssetCacheControl);
                     if (!sourceUploadResult.Successful)
@@ -77,7 +80,7 @@ namespace LagoVista.MediaServices.CloudRepos
                     foreach (var size in profile.PublishedSizes)
                     {
                         var assetPath = $"{versionPath}/icon-{size}.webp";
-                        var assetBytes = ResizeWebp(sourceImage, size);
+                        var assetBytes = ResizeWebp(sourceImage, size, transparent);
                         var assetUploadResult = await storage.AddFileAsync(PublicIconContainerName, assetPath, assetBytes, "image/webp", VersionedAssetCacheControl);
                         if (!assetUploadResult.Successful)
                             return assetUploadResult.ToInvokeResult<LagoVistaIconPublishResult>();
@@ -167,19 +170,21 @@ namespace LagoVista.MediaServices.CloudRepos
             return new CloudFileStorage(_settings.IconStorageConnection.AccountId, _settings.IconStorageConnection.AccessKey, _adminLogger);
         }
 
-        private static byte[] ResizeWebp(Image sourceImage, int size)
+        private static byte[] ResizeWebp(Image<Rgba32> sourceImage, int size, bool transparent)
         {
-            using (var resizedImage = sourceImage.Clone(ctx => ctx.Resize(size, size)))
+            using (var resizedImage = sourceImage.Clone())
             {
-                return EncodeWebp(resizedImage);
+                if (transparent) IconLayout.Resize(resizedImage, size);
+                else resizedImage.Mutate(ctx => ctx.Resize(size, size));
+                return EncodeWebp(resizedImage, transparent);
             }
         }
 
-        private static byte[] EncodeWebp(Image image)
+        private static byte[] EncodeWebp(Image image, bool transparent)
         {
             using (var stream = new MemoryStream())
             {
-                image.Save(stream, new WebpEncoder());
+                image.Save(stream, transparent ? new WebpEncoder { FileFormat = WebpFileFormatType.Lossless } : new WebpEncoder());
                 return stream.ToArray();
             }
         }
