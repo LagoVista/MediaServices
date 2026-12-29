@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System;
 using System.Threading.Tasks;
+using SixLabors.ImageSharp.Processing;
 
 namespace LagoVista.MediaServices.Rest.Controllers
 {
@@ -95,6 +96,42 @@ namespace LagoVista.MediaServices.Rest.Controllers
                 && LagoVistaIconMcpStorageGuard.IsAuthorizedMcpAccount(_settings.IconStorageConnection?.AccountId,
                     _settings.AuthorizedMcpStorageAccount,
                     _configuration["SemanticIcons:DevMcpStorageAccount"]);
+
+        [SystemAdmin]
+        [ConfirmedUser]
+        [Authorize]
+        [McpEndpoint("semantic-icon-review", FamilyId = "sys", DevOnly = true,
+            Description = "Generate one billable transparent icon for private review. Returns PNG preview, source alpha counts, provider and usage. No catalog or storage writes.")]
+        [HttpPost("/sys/api/media/icons/semantic/review")]
+        public async Task<IActionResult> ReviewAsync([FromBody] LagoVistaIconGenerationRequest request)
+        {
+            if (request == null) return BadRequest();
+            request.Background = LagoVistaIconBackground.Transparent;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var result = await _iconGenerationManager.PrepareAsync(request, OrgEntityHeader, UserEntityHeader);
+            if (!result.Successful) return BadRequest(result.Errors);
+            var asset = result.Result;
+            using var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(asset.SourceImageData);
+            var width = image.Width;
+            var height = image.Height;
+            int transparent = 0, white = 0, edge = 0, borderInk = 0;
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                var pixel = image[x,y];
+                if (pixel.A == 0) { transparent++; continue; }
+                if (x == 0 || y == 0 || x == width - 1 || y == height - 1) borderInk++;
+                if (pixel.A < 255) edge++;
+                else if (pixel.R == 255 && pixel.G == 255 && pixel.B == 255) white++;
+            }
+            image.Mutate(ctx => ctx.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new SixLabors.ImageSharp.Size(192, 192) }));
+            using var output = new System.IO.MemoryStream();
+            await image.SaveAsync(output, new SixLabors.ImageSharp.Formats.Png.PngEncoder { SkipMetadata = true }, HttpContext.RequestAborted);
+            Response.Headers["Cache-Control"] = "private, no-store";
+            return Ok(new { width, height, transparent, white, edge, borderInk, asset.Provider, asset.Model,
+                asset.ProviderResponseId, asset.Usage, elapsedMs = timer.ElapsedMilliseconds,
+                pngBase64 = Convert.ToBase64String(output.ToArray()) });
+        }
 
         [HttpPost("/api/media/icons/semantic/prompt")]
         public InvokeResult<string> BuildPrompt([FromBody] LagoVistaIconGenerationRequest request)
