@@ -33,6 +33,7 @@ namespace LagoVista.MediaServices.Models.Icons
         public string OrgNamespace { get; set; }
         public string IconKey { get; set; }
         public string StyleProfileKey { get; set; }
+        public string ImageProviderKey { get; set; }
         public int PublishedVersion { get; set; }
         public string Meaning { get; set; }
         public string PreferredAccentColor { get; set; }
