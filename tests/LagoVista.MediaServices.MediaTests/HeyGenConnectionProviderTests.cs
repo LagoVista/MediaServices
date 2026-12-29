@@ -14,7 +14,7 @@ namespace LagoVista.MediaServices.MediaTests
     {
         private readonly HeyGenConnectionProviderConnector connector;
         public FixtureHeyGenExecution(IHttpClientFactory factory) => connector = new HeyGenConnectionProviderConnector(factory);
-        public Task<LagoVista.Core.Validation.InvokeResult<HttpResponseMessage>> SendAsync(string key, HttpRequestMessage request, CancellationToken ct)
+        public Task<LagoVista.Core.Validation.InvokeResult<HttpResponseMessage>> SendAsync(string key, HttpRequestMessage request, CancellationToken ct, System.Action<string> captureProduct = null)
             => connector.ExecuteAsync<HttpResponseMessage, HttpRequestMessage>("test-key", request, ct);
     }
 

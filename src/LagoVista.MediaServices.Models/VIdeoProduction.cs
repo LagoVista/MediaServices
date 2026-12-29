@@ -173,6 +173,7 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class VideoProductionRun
     {
+        public string BillingProductId { get; set; }
         public VideoProductionRun()
         {
             Id = Guid.NewGuid().ToId();

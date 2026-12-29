@@ -9,7 +9,7 @@ namespace LagoVista.MediaServices.Services
 {
     public interface IHeyGenExecution
     {
-        Task<InvokeResult<HttpResponseMessage>> SendAsync(string providerKey, HttpRequestMessage request, CancellationToken ct);
+        Task<InvokeResult<HttpResponseMessage>> SendAsync(string providerKey, HttpRequestMessage request, CancellationToken ct, System.Action<string> captureProduct = null);
     }
 
     public sealed class HeyGenConnectionProviderConnector : IConnectionProviderConnector

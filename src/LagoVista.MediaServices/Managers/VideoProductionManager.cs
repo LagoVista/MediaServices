@@ -804,7 +804,7 @@ namespace LagoVista.MediaServices.Managers
             if (previewResult.Result.DurationSeconds.HasValue && previewResult.Result.DurationSeconds.Value > 0)
             {
                 _logger.Trace($"{this.Tag()} - HeyGen preview audio for Video Production {{production.Name}}, duration: {{previewResult.Result.DurationSeconds.Value}}");
-                billingEventId = await _billingEventRecorder.RecordUsageAsync(BillingEventType.AudioGeneration, previewResult.Result.DurationSeconds.Value, $"HeyGen preview audio for Video Production {production.Name}, duration: {previewResult.Result.DurationSeconds.Value}", production.OwnerOrganization, production.LastUpdatedBy, $"heygen-audio:{production.OwnerOrganization.Id}:{production.Id}:{currentRevision.Id}".ToLowerInvariant());
+                billingEventId = await _billingEventRecorder.RecordUsageAsync(BillingEventType.AudioGeneration, previewResult.Result.DurationSeconds.Value, BillingUsageContext.ForIntelligence(previewResult.Result.BillingProductId, $"HeyGen preview audio for Video Production {production.Name}, duration: {previewResult.Result.DurationSeconds.Value}", production.OwnerOrganization, production.LastUpdatedBy, $"heygen-audio:{production.OwnerOrganization.Id}:{production.Id}:{currentRevision.Id}".ToLowerInvariant()));
             }
 
             currentRevision.AudioGenerationReceipt = new AudioGenerationReceipt
@@ -1092,6 +1092,7 @@ namespace LagoVista.MediaServices.Managers
                 PreviewAudioRevisionId = production.PreviewAudioRevisionId,
                 ProviderAudioAssetId = audioAssetResult.Result,
                 QualityAtSubmission = production.Quality,
+                BillingProductId = submitResult.Result.BillingProductId,
                 BillingRequired = true,
                 Status = EntityHeader<VideoProductionStatus>.Create(VideoProductionStatus.Submitted),
                 InputSha256 = production.ExecutionInputSha256 ?? production.CurrentInputSha256,
@@ -1673,8 +1674,8 @@ namespace LagoVista.MediaServices.Managers
                     : ", HeyGen charge: pending";
                 var billingEventId = await _billingEventRecorder.RecordUsageAsync(
                     billingEventType, duration,
-                    $"HeyGen video generation {production.Name}, provider video: {run.ProviderVideoId}, duration: {duration} seconds{providerChargeNote}",
-                    production.OwnerOrganization, production.LastUpdatedBy, key);
+                    BillingUsageContext.ForIntelligence(run.BillingProductId, $"HeyGen video generation {production.Name}, provider video: {run.ProviderVideoId}, duration: {duration} seconds{providerChargeNote}",
+                    production.OwnerOrganization, production.LastUpdatedBy, key));
                 run.BillingEventId = billingEventId.ToString();
                 production.VideoGenerationBillingEventId = run.BillingEventId;
             }

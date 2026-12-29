@@ -338,6 +338,7 @@ namespace LagoVista.MediaServices.Managers
                         continue;
                     }
 
+                    look.BillingProductId = createResult.Result.BillingProductId;
                     look.ProviderAvatarId = createResult.Result.AvatarId;
                     look.ProviderAvatarStatus = createResult.Result.Status ?? VideoAvatar.Status_WaitingForProvider;
                     look.Status = EntityHeader<VideoAvatarStatus>.Create(VideoAvatarStatus.WaitingForProvider);
@@ -570,7 +571,7 @@ namespace LagoVista.MediaServices.Managers
             try
             {
                 var key = $"video-avatar-look:{avatar.Id}:{look.Id}".ToLowerInvariant();
-                var receipt = await _billingEventRecorder.RecordUsageAsync(BillingEventType.VideoAvatarCreated, 1, $"HeyGen Video Avatar Look '{look.Name ?? look.Id}' is ready", avatar.OwnerOrganization, avatar.LastUpdatedBy, key);
+                var receipt = await _billingEventRecorder.RecordUsageAsync(BillingEventType.VideoAvatarCreated, 1, BillingUsageContext.ForIntelligence(look.BillingProductId, $"HeyGen Video Avatar Look '{look.Name ?? look.Id}' is ready", avatar.OwnerOrganization, avatar.LastUpdatedBy, key));
                 look.BillingEventId = receipt.ToString();
                 look.BilledUtc = UtcTimestamp.Now;
             }

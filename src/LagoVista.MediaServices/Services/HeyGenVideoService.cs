@@ -280,7 +280,8 @@ namespace LagoVista.MediaServices.Services
 
             httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
-            var sent = await _execution.SendAsync((request.PremiumProvider ?? string.Equals(request.Engine.Type, "avatar_v", StringComparison.OrdinalIgnoreCase)) ? "video-avatar-premium" : Standard, httpRequest, cancellationToken);
+            string billingProductId = null;
+            var sent = await _execution.SendAsync((request.PremiumProvider ?? string.Equals(request.Engine.Type, "avatar_v", StringComparison.OrdinalIgnoreCase)) ? "video-avatar-premium" : Standard, httpRequest, cancellationToken, id => billingProductId = id);
             if (!sent.Successful) return sent.ToInvokeResult<HeyGenVideoSubmission>();
             using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
@@ -310,6 +311,7 @@ namespace LagoVista.MediaServices.Services
             response.Headers.TryGetValues("X-HeyGen-Request-Id", out var requestIds);
             return InvokeResult<HeyGenVideoSubmission>.Create(new HeyGenVideoSubmission
             {
+                BillingProductId = billingProductId,
                 VideoId = submissionResponse.Data.VideoId,
                 RequestId = requestIds?.FirstOrDefault()
             });
@@ -395,7 +397,8 @@ namespace LagoVista.MediaServices.Services
             var requestJson = JsonConvert.SerializeObject(request);
             httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
-            var sent = await _execution.SendAsync(string.IsNullOrWhiteSpace(request.AvatarGroupId) ? "avatar-creation" : "avatar-look-creation", httpRequest, cancellationToken);
+            string billingProductId = null;
+            var sent = await _execution.SendAsync(string.IsNullOrWhiteSpace(request.AvatarGroupId) ? "avatar-creation" : "avatar-look-creation", httpRequest, cancellationToken, id => billingProductId = id);
             if (!sent.Successful) return sent.ToInvokeResult<HeyGenAvatarCreationResult>();
             using var response = sent.Result;
             var responseContent = await response.Content.ReadAsStringAsync();
@@ -429,6 +432,7 @@ namespace LagoVista.MediaServices.Services
 
             return InvokeResult<HeyGenAvatarCreationResult>.Create(new HeyGenAvatarCreationResult
             {
+                BillingProductId = billingProductId,
                 AvatarGroupId = avatarGroupId,
                 AvatarId = createResponse.Data.AvatarItem.Id,
                 Status = createResponse.Data.AvatarItem.Status
@@ -623,13 +627,14 @@ namespace LagoVista.MediaServices.Services
                 ForceRegenerate = request.ForceRegenerate
             };
 
+            string billingProductId = null;
             async Task<(int Status, bool Successful, string Content)> SendSpeechAsync()
             {
                 using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "v3/voices/speech");
                 var requestJson = JsonConvert.SerializeObject(apiRequest, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
                 httpRequest.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
-                var sent = await _execution.SendAsync("audio-generation", httpRequest, cancellationToken);
+                var sent = await _execution.SendAsync("audio-generation", httpRequest, cancellationToken, id => billingProductId = id);
                 if (!sent.Successful) return (0, false, "HeyGen audio provider unavailable.");
                 using var response = sent.Result;
                 return ((int)response.StatusCode, response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
@@ -667,6 +672,7 @@ namespace LagoVista.MediaServices.Services
 
             return InvokeResult<HeyGenSpeechPreviewResult>.Create(new HeyGenSpeechPreviewResult
             {
+                BillingProductId = billingProductId,
                 AudioUrl = previewResponse.Data.AudioUrl,
                 DurationSeconds = durationSeconds,
                 EstimatedCost = durationSeconds.HasValue ? Math.Round(durationSeconds.Value * 0.000667m, 4) : (decimal?)null,
