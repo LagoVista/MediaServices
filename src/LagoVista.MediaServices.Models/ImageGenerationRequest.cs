@@ -95,6 +95,7 @@ namespace LagoVista.MediaServices.Models
 
         public string PreviousResponseId { get; set; }
         public string ImageProviderKey { get; set; }
+        public string SourceRevisionId { get; set; }
         public string ComparisonRunId { get; set; }
         public string ComparisonVersion { get; set; }
 
