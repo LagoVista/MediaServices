@@ -4,7 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="LagoVista.UserAdmin" />
-    <PackageReference Include="LagoVista.Core" />
+    <PackageReference Include="LagoVista.Core" VersionOverride="7.1.26" />
     <PackageReference Include="LagoVista.CloudStorage" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="SixLabors.ImageSharp" />
