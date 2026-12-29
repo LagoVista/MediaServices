@@ -16,7 +16,4 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\VideoProcessorJob.yaml" />
   </ItemGroup>
-  <Target Name="ReportCoreAnalyzerProbe" BeforeTargets="CoreCompile" DependsOnTargets="AddLagoVistaCoreAnalyzer">
-    <Warning Text="T002 $(MSBuildProjectName) compiler input @(Analyzer->WithMetadataValue('Filename', 'LagoVista.Core.Analyzers')->'%(FullPath)')" />
-  </Target>
 </Project>
