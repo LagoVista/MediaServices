@@ -52,6 +52,7 @@ namespace LagoVista.MediaServices.Managers
         // Keep antialiased contours, correct near-opaque provider and resampling values.
         private static Rgba32 Solid(Rgba32 p)
         {
+            if (p.A <= 5) return default;
             if (p.A >= 250)
             {
                 p.A = 255;
