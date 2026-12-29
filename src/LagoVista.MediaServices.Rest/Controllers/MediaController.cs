@@ -483,10 +483,10 @@ namespace LagoVista.MediaServices.Rest.Controllers
         public async Task<IActionResult> ReviewImageRevision(string id, string revisionid)
         {
             var media = await _mediaServicesManager.GetMediaRevisionAsync(id, revisionid, OrgEntityHeader, UserEntityHeader);
-            using var picture = SixLabors.ImageSharp.Image.Load(new SixLabors.ImageSharp.Formats.DecoderOptions
-            {
-                MaxFrames = 1, SkipMetadata = true
-            }, media.ImageBytes);
+            using var picture = SixLabors.ImageSharp.Image.Load(media.ImageBytes);
+            picture.Metadata.ExifProfile = null;
+            picture.Metadata.XmpProfile = null;
+            picture.Metadata.IccProfile = null;
             picture.Mutate(ctx => ctx.Resize(new ResizeOptions
             {
                 Mode = ResizeMode.Max, Size = new SixLabors.ImageSharp.Size(384, 384)
