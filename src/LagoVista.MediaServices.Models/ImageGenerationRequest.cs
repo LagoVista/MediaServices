@@ -94,6 +94,7 @@ namespace LagoVista.MediaServices.Models
         public string MediaResourceId { get; set; }
 
         public string PreviousResponseId { get; set; }
+        public string ImageProviderKey { get; set; }
 
         [System.Obsolete("Use ReferenceMediaResources instead.")]
         public string ReferenceMediaResourceId { get; set; }
