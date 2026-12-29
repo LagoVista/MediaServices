@@ -5,6 +5,7 @@
 using LagoVista.Core.Models.UIMetaData;
 using LagoVista.MediaServices.Models;
 using Microsoft.AspNetCore.Mvc;
+using SixLabors.ImageSharp.Processing;
 using System;
 using LagoVista.Core;
 using LagoVista.Core.Validation;
@@ -472,6 +473,27 @@ namespace LagoVista.MediaServices.Rest.Controllers
         public Task<InvokeResult<PublicMediaResourceUrl>> GetMediaResourcePublicUrl(string id)
         {
             return _mediaServicesManager.GetPublicMediaResourceUrlAsync(id, OrgEntityHeader, UserEntityHeader);
+        }
+
+        [McpEndpoint("media-image-review-preview", FamilyId = "media", DevOnly = true,
+            Description = "Read one authorized image revision for blind visual review. Returns a bounded JPEG thumbnail as base64 JSON without provider metadata. Do not use as an edit source.")]
+        [Authorize]
+        [HttpGet("/api/media/resource/{id}/review-preview/{revisionid}")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> ReviewImageRevision(string id, string revisionid)
+        {
+            var media = await _mediaServicesManager.GetMediaRevisionAsync(id, revisionid, OrgEntityHeader, UserEntityHeader);
+            using var picture = SixLabors.ImageSharp.Image.Load(new SixLabors.ImageSharp.Formats.DecoderOptions
+            {
+                MaxFrames = 1, SkipMetadata = true
+            }, media.ImageBytes);
+            picture.Mutate(ctx => ctx.Resize(new ResizeOptions
+            {
+                Mode = ResizeMode.Max, Size = new SixLabors.ImageSharp.Size(384, 384)
+            }));
+            using var output = new MemoryStream();
+            await picture.SaveAsync(output, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 78 }, HttpContext.RequestAborted);
+            return Ok(new { jpegBase64 = Convert.ToBase64String(output.ToArray()) });
         }
 
         [McpEndpoint("media-resource-image-download",
