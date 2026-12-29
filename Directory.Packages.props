@@ -6,7 +6,7 @@
     <PackageVersion Include="Azure.Data.Tables" Version="12.11.0" />
     <PackageVersion Include="KubernetesClient" Version="19.0.2" />
     <PackageVersion Include="LagoVista.CloudStorage" Version="7.1.61" />
-    <PackageVersion Include="LagoVista.Core" Version="7.1.20" />
+    <PackageVersion Include="LagoVista.Core" Version="7.1.24" />
     <PackageVersion Include="LagoVista.Core.Configuration" Version="7.1.20" />
     <PackageVersion Include="LagoVista.Core.TestBase" Version="7.1.20" />
     <PackageVersion Include="LagoVista.IoT.Web.Common" Version="7.1.75" />
