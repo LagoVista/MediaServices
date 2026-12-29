@@ -479,7 +479,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
             Description = "Read one authorized image revision for blind visual review. Returns a bounded JPEG thumbnail as base64 JSON without provider metadata. Do not use as an edit source.")]
         [Authorize]
         [HttpGet("/api/media/resource/{id}/review-preview/{revisionid}")]
-        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+
         public async Task<IActionResult> ReviewImageRevision(string id, string revisionid)
         {
             var media = await _mediaServicesManager.GetMediaRevisionAsync(id, revisionid, OrgEntityHeader, UserEntityHeader);
@@ -493,6 +493,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
             }));
             using var output = new MemoryStream();
             await picture.SaveAsync(output, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 78 }, HttpContext.RequestAborted);
+            Response.Headers["Cache-Control"] = "private, no-store";
             return Ok(new { jpegBase64 = Convert.ToBase64String(output.ToArray()) });
         }
 
