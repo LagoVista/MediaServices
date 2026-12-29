@@ -34,19 +34,17 @@ namespace LagoVista.MediaServices.Managers
     {
         IMediaServicesRepo _mediaRepo;
         IMediaLibraryRepo _libraryRepo;
-        ITextToSpeechService _textSpeechService;
         IAppConfig _appConfig;
         ICategoryManager _categoryManager;
 
         private readonly IAdminLogger _downloadLogger;
 
-        public MediaServicesManager(IMediaServicesRepo mediaRepo, ICategoryManager categoryManager, IMediaLibraryRepo libraryRepo,ITextToSpeechService textToSpeechService, IAdminLogger logger, IAppConfig appConfig, IDependencyManager depmanager, ISecurity security) :
+        public MediaServicesManager(IMediaServicesRepo mediaRepo, ICategoryManager categoryManager, IMediaLibraryRepo libraryRepo,IAdminLogger logger, IAppConfig appConfig, IDependencyManager depmanager, ISecurity security) :
             base(logger, appConfig, depmanager, security)
         {
             _downloadLogger = logger;
             _mediaRepo = mediaRepo ?? throw new ArgumentNullException(nameof(mediaRepo));
             _libraryRepo = libraryRepo ?? throw new ArgumentNullException(nameof(libraryRepo));
-            _textSpeechService = textToSpeechService ?? throw new ArgumentNullException(nameof(textToSpeechService));
             _appConfig = appConfig ?? throw new ArgumentNullException(nameof(appConfig));
             _categoryManager = categoryManager ?? throw new ArgumentNullException(nameof(categoryManager));
         }
@@ -1261,192 +1259,6 @@ namespace LagoVista.MediaServices.Managers
             await _mediaRepo.UpdateMediaResourceRecordAsync(resource);
 
             return InvokeResult<MediaResourceSummary>.Create(resource.CreateSummary());
-        }
-
-        public async Task<InvokeResult<MediaResourceSummary>> UpdateGeneratedAudioAsync(string requestId, TextToSpeechRequest request, EntityHeader org, EntityHeader user)
-        {
-            var mediaResource = await _mediaRepo.GetMediaResourceRecordAsync(requestId);
-            await AuthorizeAsync(mediaResource, AuthorizeActions.Update, user, org);
-            if (mediaResource.IsFolder)
-                return InvokeResult<MediaResourceSummary>.FromError("Folders cannot have revisions.");
-            var response = await _textSpeechService.GenerateAudio(request);
-
-            if (response.Successful)
-            {
-                mediaResource.Name = request.Name;
-                mediaResource.LastUpdatedDate = UtcTimestamp.Now;
-                mediaResource.LastUpdatedBy = user;
-                mediaResource.TextGenerationRequest = request;
-
-
-                mediaResource.RegenerateStorageReferenceName();
-
-                var history = new MediaResourceHistory()
-                {
-                    StorageReferenceName = mediaResource.StorageReferenceName,
-                    CreatedBy = user,
-                    Name = $"Revision {mediaResource.History.Count + 1}",
-                    CreationDate = mediaResource.LastUpdatedDate,
-                    FileName = mediaResource.FileName,
-                    MimeType = mediaResource.MimeType,
-                    ContentSize = response.Result.LongLength,
-                    ContentSha256 = ComputeSha256(response.Result),
-                    OriginalPrompt = request.Text,
-                    Notes = $"Updated Audio",
-                    TextGenerationRequest = request,
-                };
-
-                mediaResource.History.Insert(0, history);
-                mediaResource.CurrentRevision = history.Id;
-
-                var stored = await _mediaRepo.AddMediaAsync(response.Result, org.Id, mediaResource.GetCurrentStorageReferenceName(), mediaResource.MimeType);
-                if (!stored.Successful)
-                    return InvokeResult<MediaResourceSummary>.FromInvokeResult(stored);
-                await _mediaRepo.UpdateMediaResourceRecordAsync(mediaResource);
-                var summary = mediaResource.CreateSummary();
-                GenerateDownloadLink(summary);
-                return InvokeResult<MediaResourceSummary>.Create(summary);
-            }
-            else
-            {
-                return InvokeResult<MediaResourceSummary>.FromInvokeResult(response.ToInvokeResult());
-            }
-        }
-        
-        public async Task<InvokeResult<MediaResourceSummary>> GenerateAudioAsync(TextToSpeechRequest request, EntityHeader org, EntityHeader user)
-        {
-            if (request.ParentFolder != null)
-            {
-                var destination = new MediaResource { OwnerOrganization = org, MediaLibrary = request.Library, ParentFolder = request.ParentFolder };
-                await ValidateFolderDestinationAsync(destination, org, user);
-                request.Library = destination.MediaLibrary;
-                var parent = await _mediaRepo.GetMediaResourceRecordAsync(request.ParentFolder.Id);
-                request.ParentFolder = parent.ToEntityHeader();
-            }
-
-            var response = await _textSpeechService.GenerateAudio(request);
-
-            if (response.Successful)
-            {
-                var resourceId = Guid.NewGuid().ToId();
-
-                var mediaResource = new MediaResource()
-                {
-                    Id = resourceId,
-                    Name = request.Name,
-                    Key = request.Key,
-                    OwnerOrganization = org,
-                    CreationDate = UtcTimestamp.Now,
-                    LastUpdatedDate = UtcTimestamp.Now,
-                    CreatedBy = user,
-                    LastUpdatedBy = user,
-                    IsPublic = false,
-                    ResourceType = EntityHeader<MediaResourceTypes>.Create(MediaResourceTypes.Audio),
-                    MimeType = "audio/mpeg",
-                    FileName = $"{request.Name}.mp3",
-                    ContentSize = response.Result.Length,
-                    StorageReferenceName = $"{resourceId}.mp3",
-                    MediaLibrary = request.Library,
-                    ParentFolder = request.ParentFolder,
-                    TextGenerationRequest = request                   
-                };
-
-                mediaResource.SetContentType("mp3");
-
-                var history = new MediaResourceHistory()
-                {
-                    StorageReferenceName = mediaResource.StorageReferenceName,
-                    CreatedBy = user,
-                    Name = $"Revision {mediaResource.History.Count + 1}",
-                    CreationDate = mediaResource.LastUpdatedDate,
-                    FileName = mediaResource.FileName,
-                    MimeType = mediaResource.MimeType,
-                    ContentSize = response.Result.LongLength,
-                    ContentSha256 = ComputeSha256(response.Result),
-                    OriginalPrompt = request.Text,
-                    Notes = $"Generated Audio",
-                    TextGenerationRequest = request,
-                };
-
-                mediaResource.History.Add(history);
-                mediaResource.CurrentRevision = history.Id;
-
-                var stored = await _mediaRepo.AddMediaAsync(response.Result, org.Id, mediaResource.GetCurrentStorageReferenceName(), mediaResource.MimeType);
-                if (!stored.Successful)
-                    return InvokeResult<MediaResourceSummary>.FromInvokeResult(stored);
-                await _mediaRepo.AddMediaResourceRecordAsync(mediaResource);
-                var summary = mediaResource.CreateSummary();
-                GenerateDownloadLink(summary);
-                return InvokeResult<MediaResourceSummary>.Create(summary);
-            }
-            else
-            {
-                return InvokeResult<MediaResourceSummary>.FromInvokeResult(response.ToInvokeResult());
-            }
-        }
-
-        public async Task<InvokeResult<MediaResourceSummary>> UpdateAudioAsync(string resourceId, TextToSpeechRequest request, EntityHeader org, EntityHeader user)
-        {
-            var resource = await _mediaRepo.GetMediaResourceRecordAsync(resourceId);
-            if (resource.OwnerOrganization.Id != org.Id)
-                throw new NotAuthorizedException("Org mismatch");
-            await AuthorizeAsync(resource, AuthorizeActions.Update, user, org);
-            if (resource.IsFolder)
-                return InvokeResult<MediaResourceSummary>.FromError("Folders cannot have revisions.");
-
-            var response = await _textSpeechService.GenerateAudio(request);
-            if (response.Successful)
-            {
-
-                resource.RegenerateStorageReferenceName();
-
-                var history = new MediaResourceHistory()
-                {
-                    StorageReferenceName = resource.StorageReferenceName,
-                    CreatedBy = user,
-                    Name = $"Revision {resource.History.Count + 1}",
-                    CreationDate = resource.LastUpdatedDate,
-                    FileName = resource.FileName,
-                    MimeType = resource.MimeType,
-                    ContentSize = response.Result.LongLength,
-                    ContentSha256 = ComputeSha256(response.Result),
-                    OriginalPrompt = request.Text,
-                    Notes = $"Updated Audio",
-                    TextGenerationRequest = request,
-                };
-
-                resource.History.Insert(0, history);
-                resource.CurrentRevision = history.Id;
-
-                var stored = await _mediaRepo.AddMediaAsync(response.Result, org.Id, resource.GetCurrentStorageReferenceName(), resource.MimeType);
-                if (!stored.Successful)
-                    return InvokeResult<MediaResourceSummary>.FromInvokeResult(stored);
-
-                resource.LastUpdatedDate = UtcTimestamp.Now;
-                resource.LastUpdatedBy = user;
-
-                await _mediaRepo.UpdateMediaResourceRecordAsync(resource);
-                var summary = resource.CreateSummary();
-                return InvokeResult<MediaResourceSummary>.Create(summary);
-            }
-            else
-            {
-                return InvokeResult<MediaResourceSummary>.FromInvokeResult(response.ToInvokeResult());
-            }
-        }
-
-        public Task<InvokeResult<List<EntityHeader>>> GetVoicesAsync(string languageCode, EntityHeader org, EntityHeader user)
-        {
-            return _textSpeechService.GetVoicesForLanguageAsync(languageCode);
-        }
-
-        public async Task<Stream> PreviewAudioAsync(TextToSpeechRequest request, EntityHeader org, EntityHeader user)
-        {
-             var result = await _textSpeechService.GenerateAudio(request);
-            if (result.Successful)
-                return new MemoryStream(result.Result);
-
-            throw new Exception($"Could not get preview: {result.ErrorMessage}");;
         }
 
         public async Task<InvokeResult<MediaResource>> CloneMediaResourceAsync(string id, string entityTypeName, string entityFieldName, string resourceName, EntityHeader orgEntityHeader, EntityHeader userEntityHeader)

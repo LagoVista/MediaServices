@@ -19,7 +19,6 @@ namespace LagoVista.MediaServices
             services.AddTransient<IImageFamilyManager, ImageFamilyManager>();
             services.AddTransient<IBrandStandardsManager, BrandStandardsManager>();
             services.AddTransient<IMediaSearchManager, MediaSearchManager>();
-            services.AddTransient<ITextToSpeechService, TextToSpeechService>();
 
             services.AddTransient<IVideoAvatarManager, VideoAvatarManager>();
             services.AddTransient<IVideoProductionManager, VideoProductionManager>();

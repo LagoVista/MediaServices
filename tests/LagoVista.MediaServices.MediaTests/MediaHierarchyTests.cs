@@ -237,7 +237,7 @@ namespace LagoVista.MediaServices.MediaTests
             libraries.Setup(r => r.GetMediaLibraryAsync(library.Id)).ReturnsAsync(library);
             var security = new Mock<ISecurity>();
             var manager = new MediaServicesManager(repo.Object, Mock.Of<ICategoryManager>(), libraries.Object,
-                Mock.Of<ITextToSpeechService>(), Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), security.Object);
+                Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), security.Object);
             var user = original.LastUpdatedBy;
             var result = await manager.UpdateMediaResourceRecordAsync(edited, Org, user);
             Assert.IsTrue(result.Successful, result.ErrorMessage);
@@ -271,7 +271,7 @@ namespace LagoVista.MediaServices.MediaTests
             security.Setup(r => r.AuthorizeAsync(It.IsAny<IOwnedEntity>(), AuthorizeResult.AuthorizeActions.Update,
                 It.IsAny<EntityHeader>(), foreign, It.IsAny<string>())).ThrowsAsync(new NotAuthorizedException("Denied"));
             var manager = new MediaServicesManager(repo.Object, Mock.Of<ICategoryManager>(), Mock.Of<IMediaLibraryRepo>(),
-                Mock.Of<ITextToSpeechService>(), Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), security.Object);
+                Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), security.Object);
             await Assert.ThrowsExactlyAsync<NotAuthorizedException>(() => manager.UpdateMediaResourceRecordAsync(edited, foreign, original.LastUpdatedBy));
             repo.Verify(r => r.UpdateMediaResourceRecordAsync(It.IsAny<MediaResource>()), Times.Never);
         }
@@ -358,7 +358,7 @@ namespace LagoVista.MediaServices.MediaTests
             var libraries = new Mock<IMediaLibraryRepo>();
             libraries.Setup(r => r.GetMediaLibraryAsync(destination.Id)).ReturnsAsync(destination);
             var manager = new MediaServicesManager(repo.Object, Mock.Of<ICategoryManager>(), libraries.Object,
-                Mock.Of<ITextToSpeechService>(), Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), Mock.Of<ISecurity>());
+                Mock.Of<IAdminLogger>(), Mock.Of<IAppConfig>(), Mock.Of<IDependencyManager>(), Mock.Of<ISecurity>());
             var result = await manager.MoveMediaResourceAsync(original.Id, Library.Id, destination.Id, parent.Id, Org, original.LastUpdatedBy);
             Assert.IsTrue(result.Successful, result.ErrorMessage);
             Assert.AreEqual("existing-tag", original.ETag);

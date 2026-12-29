@@ -21,8 +21,6 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public string ImageSearchClientSecret { get; }
 
-        public string GoogleTextToSpeechAPIKey { get; }
-
         public bool ShouldConsolidateCollections { get; }
 
         public string HeyGenApiKey { get;}
@@ -45,9 +43,6 @@ namespace LagoVista.MediaServices.CloudRepos
             ImageSearchUri = imageSearchSection.Require("Uri");
             ImageSearchClientId = imageSearchSection.Require("ClientId");
             ImageSearchClientSecret = imageSearchSection.Require("Secret");
-
-            var tts = configuration.GetSection("GoogleApiKeys");
-            GoogleTextToSpeechAPIKey = tts.Require("TextToSpeech");
 
             var heyGen = configuration.GetSection("HeyGen");
             HeyGenApiKey = configuration.Require("ApiKey");
