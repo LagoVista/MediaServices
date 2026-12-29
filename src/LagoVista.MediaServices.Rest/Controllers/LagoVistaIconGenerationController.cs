@@ -114,21 +114,26 @@ namespace LagoVista.MediaServices.Rest.Controllers
             using var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(asset.SourceImageData);
             var width = image.Width;
             var height = image.Height;
+            var clear = new bool[height,width];
             int transparent = 0, white = 0, edge = 0, borderInk = 0;
             for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
                 var pixel = image[x,y];
-                if (pixel.A == 0) { transparent++; continue; }
+                if (pixel.A == 0) { clear[y,x] = true; transparent++; continue; }
                 if (x == 0 || y == 0 || x == width - 1 || y == height - 1) borderInk++;
                 if (pixel.A < 255) edge++;
                 else if (pixel.R == 255 && pixel.G == 255 && pixel.B == 255) white++;
             }
+            var enclosedTransparent = IconAlphaReview.CountEnclosed(clear);
+            image.Metadata.ExifProfile = null;
+            image.Metadata.XmpProfile = null;
+            image.Metadata.IccProfile = null;
             image.Mutate(ctx => ctx.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new SixLabors.ImageSharp.Size(192, 192) }));
             using var output = new System.IO.MemoryStream();
-            await image.SaveAsync(output, new SixLabors.ImageSharp.Formats.Png.PngEncoder { SkipMetadata = true }, HttpContext.RequestAborted);
+            await image.SaveAsync(output, new SixLabors.ImageSharp.Formats.Png.PngEncoder(), HttpContext.RequestAborted);
             Response.Headers["Cache-Control"] = "private, no-store";
-            return Ok(new { width, height, transparent, white, edge, borderInk, asset.Provider, asset.Model,
+            return Ok(new { width, height, transparent, white, edge, borderInk, enclosedTransparent, asset.Provider, asset.Model,
                 asset.ProviderResponseId, asset.Usage, elapsedMs = timer.ElapsedMilliseconds,
                 pngBase64 = Convert.ToBase64String(output.ToArray()) });
         }
