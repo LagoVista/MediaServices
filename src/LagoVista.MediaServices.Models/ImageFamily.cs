@@ -71,6 +71,24 @@ namespace LagoVista.MediaServices.Models
             FieldType: FieldTypes.MultiLineText, IsUserEditable: true, ResourceType: typeof(MediaServicesResources))]
         public string AvoidGuidance { get; set; }
 
+        [FormField(LabelResource: MediaServicesResources.Names.ImageFamily_BrandVisualStandardsArtifact,
+            FieldType: FieldTypes.EntityHeaderPicker, ResourceType: typeof(MediaServicesResources), IsUserEditable: true,
+            AiChatPrompt: "Select an existing accepted Brand Visual Standards Outcome if applicable; never invent a reference.")]
+        public EntityHeader BrandVisualStandardsArtifact { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.ImageFamily_PinnedReferenceImages,
+            FieldType: FieldTypes.ChildListInline, ChildListDisplayMembers: "mediaResource,revisionId",
+            ChildListDisplayMember: nameof(ImageFamilyReference.RevisionId), IsReferenceField: false,
+            FactoryUrl: "/api/media/imagefamily/reference/factory",
+            ResourceType: typeof(MediaServicesResources), IsUserEditable: true)]
+        public List<ImageFamilyReference> PinnedReferenceImages { get; set; } = new List<ImageFamilyReference>();
+
+        // Opt in to the existing navigation icon renderer; not an artistic style instruction.
+        [FormField(LabelResource: MediaServicesResources.Names.ImageFamily_UseNavigationIconLayout,
+            FieldType: FieldTypes.CheckBox, ResourceType: typeof(MediaServicesResources), IsUserEditable: true,
+            AiChatPrompt: "Enable only for navigation icons requiring transparent exterior, opaque white interiors, antialiasing and 85% longest-axis normalization.")]
+        public bool UseNavigationIconLayout { get; set; }
+
         public List<string> GetFormFields()
         {
             return new List<string>
@@ -87,7 +105,10 @@ namespace LagoVista.MediaServices.Models
                 nameof(MoodGuidance),
                 nameof(CompositionGuidance),
                 nameof(UsageGuidance),
-                nameof(AvoidGuidance)
+                nameof(AvoidGuidance),
+                nameof(BrandVisualStandardsArtifact),
+                nameof(PinnedReferenceImages),
+                nameof(UseNavigationIconLayout)
             };
         }
 
@@ -95,6 +116,13 @@ namespace LagoVista.MediaServices.Models
         {
             if (String.IsNullOrWhiteSpace(StyleGuidance))
                 result.AddUserError("An image family requires base style guidance.");
+            foreach (var reference in PinnedReferenceImages ?? new List<ImageFamilyReference>())
+            {
+                if (reference == null)
+                    result.AddUserError("A pinned image reference cannot be empty.");
+                else
+                    reference.Validate(result);
+            }
         }
 
         public ImageFamilySummary CreateSummary()
@@ -107,6 +135,31 @@ namespace LagoVista.MediaServices.Models
         ISummaryData ISummaryFactory.CreateSummary()
         {
             return CreateSummary();
+        }
+    }
+
+    [EntityDescription(MediaServicesDomain.MediaServices, MediaServicesResources.Names.ImageFamilyReference_Title,
+        MediaServicesResources.Names.ImageFamilyReference_Title, MediaServicesResources.Names.ImageFamilyReference_Title,
+        EntityDescriptionAttribute.EntityTypes.SimpleModel, typeof(MediaServicesResources),
+        FactoryUrl: "/api/media/imagefamily/reference/factory")]
+    public class ImageFamilyReference : IFormDescriptor, IValidateable
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToId();
+
+        [FormField(LabelResource: MediaServicesResources.Names.ImageFamilyReference_MediaResource,
+            FieldType: FieldTypes.EntityHeaderPicker, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
+        public EntityHeader MediaResource { get; set; }
+
+        [FormField(LabelResource: MediaServicesResources.Names.ImageFamilyReference_RevisionId,
+            FieldType: FieldTypes.Text, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
+        public string RevisionId { get; set; }
+
+        public List<string> GetFormFields() => new List<string> { nameof(MediaResource), nameof(RevisionId) };
+
+        public void Validate(ValidationResult result)
+        {
+            if (String.IsNullOrWhiteSpace(MediaResource?.Id) || String.IsNullOrWhiteSpace(RevisionId))
+                result.AddUserError("A pinned image reference requires a media resource and exact revision ID.");
         }
     }
 

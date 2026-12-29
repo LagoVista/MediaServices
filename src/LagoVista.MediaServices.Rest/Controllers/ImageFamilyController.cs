@@ -42,6 +42,13 @@ namespace LagoVista.MediaServices.Rest.Controllers
             return response;
         }
 
+        [Authorize]
+        [HttpGet("/api/media/imagefamily/reference/factory")]
+        public DetailResponse<ImageFamilyReference> CreateImageFamilyReference()
+        {
+            return DetailResponse<ImageFamilyReference>.Create(new ImageFamilyReference());
+        }
+
         [McpEndpoint("media-image-families-create", Description = "Create an organization-owned image family with reusable visual guidance.", FamilyId = "media")]
         [Authorize]
         [HttpPost("/api/media/imagefamily")]

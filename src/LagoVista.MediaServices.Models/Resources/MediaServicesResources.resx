@@ -1200,4 +1200,22 @@
   <value>Call to Action</value>
 </data>
 
+  <data name="ImageFamily_BrandVisualStandardsArtifact" xml:space="preserve">
+    <value>Brand Visual Standards Outcome</value>
+  </data>
+  <data name="ImageFamily_PinnedReferenceImages" xml:space="preserve">
+    <value>Pinned reference revisions</value>
+  </data>
+  <data name="ImageFamily_UseNavigationIconLayout" xml:space="preserve">
+    <value>Navigation icon layout</value>
+  </data>
+  <data name="ImageFamilyReference_Title" xml:space="preserve">
+    <value>Pinned image reference</value>
+  </data>
+  <data name="ImageFamilyReference_MediaResource" xml:space="preserve">
+    <value>Media resource</value>
+  </data>
+  <data name="ImageFamilyReference_RevisionId" xml:space="preserve">
+    <value>Exact revision ID</value>
+  </data>
 </root>
