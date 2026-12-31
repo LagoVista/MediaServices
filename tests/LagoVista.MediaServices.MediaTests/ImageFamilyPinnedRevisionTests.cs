@@ -99,6 +99,9 @@ namespace LagoVista.MediaServices.MediaTests
                 OwnerOrganization = Org,
                 CreatedBy = User,
                 LastUpdatedBy = User,
+                CreationDate = "2026-12-30T00:00:00.000Z",
+                LastUpdatedDate = "2026-12-30T00:00:00.000Z",
+                Description = "Synthetic DEV test fixture.",
                 StyleGuidance = "Use the pinned image."
             };
             family.PinnedReferenceImages.Add(new ImageFamilyReference
