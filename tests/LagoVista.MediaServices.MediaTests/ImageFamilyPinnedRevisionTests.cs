@@ -13,8 +13,8 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public class ImageFamilyPinnedRevisionTests
     {
-        private static readonly EntityHeader Org = EntityHeader.Create("org-1", "Organization");
-        private static readonly EntityHeader User = EntityHeader.Create("user-1", "User");
+        private static readonly EntityHeader Org = EntityHeader.Create("CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", "Organization");
+        private static readonly EntityHeader User = EntityHeader.Create("DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", "User");
 
         [DataTestMethod]
         [DataRow("committed", true)]
