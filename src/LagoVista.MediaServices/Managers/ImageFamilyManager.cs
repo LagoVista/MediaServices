@@ -79,7 +79,14 @@ namespace LagoVista.MediaServices.Managers
                     return InvokeResult.FromError("Pinned image resource is unavailable.");
                 await AuthorizeAsync(resource, AuthorizeActions.Read, user, org);
                 var revision = resource.History?.FirstOrDefault(candidate => candidate?.Id == reference.RevisionId);
-                if (resource.IsFolder || revision?.Status?.Value != MediaResourceStatus.Ready ||
+                // Still-image uploads and synchronous image generation committed durable revisions
+                // before the revision-level status field was introduced. Their exact stored
+                // image identity is sufficient; never accept a pending or explicitly non-ready revision.
+                var committedWithoutStatus = revision?.Status == null &&
+                    revision?.ContentSize > 0 && !String.IsNullOrWhiteSpace(revision.ContentSha256);
+                if (resource.IsFolder || revision == null ||
+                    String.Equals(resource.PendingRevision, revision.Id, StringComparison.Ordinal) ||
+                    (revision.Status?.Value != MediaResourceStatus.Ready && !committedWithoutStatus) ||
                     String.IsNullOrWhiteSpace(revision.StorageReferenceName) ||
                     revision.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
                     return InvokeResult.FromError("Pinned reference must identify a ready image revision.");
