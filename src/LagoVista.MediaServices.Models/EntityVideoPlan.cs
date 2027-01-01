@@ -7,6 +7,10 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class EntityVideoPlan
     {
+        public static bool ProcessorCompletionRecorded(VideoComposition composition) =>
+            composition?.AssemblyState?.Stage == VideoCompositionAssemblyStage.Completed &&
+            composition.Status?.Value == VideoCompositionStatus.Completed;
+
         public static bool PresenterReady(VideoProductionStatus? status, string mediaId) =>
             (status == VideoProductionStatus.ProviderVideoReady || status == VideoProductionStatus.Completed) &&
             !String.IsNullOrWhiteSpace(mediaId);

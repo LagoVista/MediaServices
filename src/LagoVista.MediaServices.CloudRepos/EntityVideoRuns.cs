@@ -215,10 +215,11 @@ namespace LagoVista.MediaServices.CloudRepos
                     throw new InvalidOperationException("Processor attempt changed.");
                 if (c.AssemblyState.Stage == VideoCompositionAssemblyStage.Failed)
                     throw new InvalidOperationException("Processor failed. Check attempt " + run.AttemptId);
-                if (c.AssemblyState.Stage != VideoCompositionAssemblyStage.Completed) return;
+                // A Completed progress milestone precedes the final artifact registration callback.
+                if (!EntityVideoPlan.ProcessorCompletionRecorded(c)) return;
             }
             if (c?.AssemblyState != null && c.AssemblyState.Stage != VideoCompositionAssemblyStage.None &&
-                c.AssemblyState.Stage != VideoCompositionAssemblyStage.Completed && c.AssemblyState.Stage != VideoCompositionAssemblyStage.Failed)
+                !EntityVideoPlan.ProcessorCompletionRecorded(c) && c.AssemblyState.Stage != VideoCompositionAssemblyStage.Failed)
             {
                 run.Stage = "Waiting for processor";
                 run.AttemptId = c.AssemblyState.AttemptId;

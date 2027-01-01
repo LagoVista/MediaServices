@@ -89,6 +89,39 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void ProcessorCompletedMilestoneMustWaitForRegisteredArtifact()
+        {
+            var c = new VideoComposition
+            {
+                VimeoVideoUrl = "https://vimeo.com/123",
+                ExecutionTemplateId = "t",
+                ExecutionTemplateVersion = 7,
+                AssemblyState = new VideoCompositionAssemblyState { Stage = VideoCompositionAssemblyStage.Completed }
+            };
+
+            // Progress can report Completed before the final callback registers output provenance.
+            c.SetStatus(VideoCompositionStatus.Assembling);
+            Assert.IsFalse(EntityVideoPlan.ProcessorCompletionRecorded(c));
+
+            c.RecordCompletedTemplate(false);
+            c.SetStatus(VideoCompositionStatus.Completed);
+            Assert.IsTrue(EntityVideoPlan.ProcessorCompletionRecorded(c));
+            Assert.AreEqual(EntityVideoStep.Publish,
+                EntityVideoPlan.EvaluatePostPresenter(c.VimeoVideoUrl, c, "t", 7, false, true).Next);
+            Assert.AreEqual("https://vimeo.com/123", c.VimeoVideoUrl);
+
+            // Publication has the same progress-vs-final callback distinction.
+            c.SetStatus(VideoCompositionStatus.ProcessingAtVimeo);
+            Assert.IsFalse(EntityVideoPlan.ProcessorCompletionRecorded(c));
+            c.CapturePublicationTemplate();
+            c.RecordCompletedTemplate(true);
+            c.SetStatus(VideoCompositionStatus.Completed);
+            Assert.IsTrue(EntityVideoPlan.ProcessorCompletionRecorded(c));
+            Assert.AreEqual(EntityVideoStep.UpdateUrl,
+                EntityVideoPlan.EvaluatePostPresenter(null, c, "t", 7, false, true).Next);
+        }
+
+        [TestMethod]
         public void UnknownPublicationRequiresReview()
         {
             var c = new VideoComposition { VimeoVideoUrl = "https://vimeo.com/123" };
