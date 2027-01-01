@@ -107,6 +107,84 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void RefreshAppliesAllMasterPropertiesAndRemovesClearedMedia()
+        {
+            var composition = MakeComposition();
+            composition.BackgroundMediaResource = EntityHeader.Create("old-background", "Old backdrop");
+            composition.BackgroundAudioMediaResource = EntityHeader.Create("old-audio", "Old audio");
+            composition.OutputMediaLibrary = EntityHeader.Create("old-library", "Old library");
+            composition.VimeoVideoUrl = "https://vimeo.com/123";
+            composition.OutputMediaResource = EntityHeader.Create("old-output", "Old output");
+            var presenter = composition.Blocks.Single(b => b.Role == VideoCompositionBlockRole.Content);
+            presenter.BackgroundMediaResource = EntityHeader.Create("old-block-background", "Old block backdrop");
+            presenter.BackgroundAudioMediaResource = EntityHeader.Create("old-block-audio", "Old block audio");
+            presenter.FadeInSeconds = 4;
+            presenter.PresenterAutoFit = true;
+            presenter.OverlayImages.Add(new VideoCompositionBlockImage { Id = "old-timed-overlay", DelaySeconds = 3 });
+            var recording = presenter.MediaResource.Id;
+            var master = MakeTemplate();
+            master.DefaultLocale = "fr-FR";
+            master.AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Portrait9x16);
+            master.BackgroundMediaResource = EntityHeader.Create("new-background", "New backdrop");
+            master.BackgroundAudioMediaResource = EntityHeader.Create("new-audio", "New audio");
+            master.BackgroundAudioVolume = .35;
+            master.BackgroundAudioFadeInSeconds = 2;
+            master.BackgroundAudioFadeOutSeconds = 3;
+            master.LoopBackgroundAudio = false;
+            master.OutputMediaLibrary = EntityHeader.Create("new-library", "New library");
+            var scene = master.Blocks.Single(b => b.Role == VideoCompositionBlockRole.Content);
+            scene.BackgroundMediaResource = EntityHeader.Create("new-block-background", "New block backdrop");
+            scene.BackgroundAudioMediaResource = EntityHeader.Create("new-block-audio", "New block audio");
+            scene.BackgroundAudioVolume = .42;
+            scene.BackgroundAudioFadeInSeconds = 1;
+            scene.BackgroundAudioFadeOutSeconds = 2;
+            scene.LoopBackgroundAudio = false;
+            scene.FadeInSeconds = .5;
+            scene.PresenterAutoFit = false;
+            scene.OverlayImages.Add(new VideoCompositionBlockImage { Id = "new-timed-overlay", DelaySeconds = 5 });
+
+            Assert.IsNull(TrexelVideoCompositionTemplateRefresh.Apply(composition, master));
+            Assert.AreEqual("fr-FR", composition.DefaultLocale);
+            Assert.AreEqual(VideoProductionAspectRatio.Portrait9x16, composition.AspectRatio.Value);
+            Assert.AreEqual("new-background", composition.BackgroundMediaResource.Id);
+            Assert.AreEqual("new-audio", composition.BackgroundAudioMediaResource.Id);
+            Assert.AreEqual(.35, composition.BackgroundAudioVolume);
+            Assert.AreEqual(2d, composition.BackgroundAudioFadeInSeconds);
+            Assert.AreEqual(3d, composition.BackgroundAudioFadeOutSeconds);
+            Assert.IsFalse(composition.LoopBackgroundAudio);
+            Assert.AreEqual("new-library", composition.OutputMediaLibrary.Id);
+            presenter = composition.Blocks.Single(b => b.Role == VideoCompositionBlockRole.Content);
+            Assert.AreEqual(recording, presenter.MediaResource.Id);
+            Assert.AreEqual(38d, presenter.DurationSeconds.Value);
+            Assert.AreEqual("new-block-background", presenter.BackgroundMediaResource.Id);
+            Assert.AreEqual("new-block-audio", presenter.BackgroundAudioMediaResource.Id);
+            Assert.AreEqual(.42, presenter.BackgroundAudioVolume);
+            Assert.AreEqual(1d, presenter.BackgroundAudioFadeInSeconds);
+            Assert.AreEqual(2d, presenter.BackgroundAudioFadeOutSeconds);
+            Assert.IsFalse(presenter.LoopBackgroundAudio);
+            Assert.AreEqual(.5, presenter.FadeInSeconds);
+            Assert.AreEqual(false, presenter.PresenterAutoFit);
+            Assert.AreEqual("new-timed-overlay", presenter.OverlayImages.Single().Id);
+            Assert.AreEqual("old-output", composition.OutputMediaResource.Id);
+            Assert.AreEqual("https://vimeo.com/123", composition.VimeoVideoUrl);
+
+            master.BackgroundMediaResource = null;
+            master.BackgroundAudioMediaResource = null;
+            master.OutputMediaLibrary = null;
+            scene.BackgroundMediaResource = null;
+            scene.BackgroundAudioMediaResource = null;
+            Assert.IsNull(TrexelVideoCompositionTemplateRefresh.Apply(composition, master));
+            Assert.IsNull(composition.BackgroundMediaResource);
+            Assert.IsNull(composition.BackgroundAudioMediaResource);
+            Assert.IsNull(composition.OutputMediaLibrary);
+            presenter = composition.Blocks.Single(b => b.Role == VideoCompositionBlockRole.Content);
+            Assert.IsNull(presenter.BackgroundMediaResource);
+            Assert.IsNull(presenter.BackgroundAudioMediaResource);
+            Assert.AreEqual(recording, presenter.MediaResource.Id);
+            Assert.AreEqual("https://vimeo.com/123", composition.VimeoVideoUrl);
+        }
+
+        [TestMethod]
         public void RefreshDoesNotReinsertPreviouslyInjectedMarketingCopy()
         {
             var composition = MakeComposition();

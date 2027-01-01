@@ -114,6 +114,34 @@ namespace LagoVista.MediaServices.Managers
             target.ShowAiGeneratedCharacter = existing.ShowAiGeneratedCharacter;
         }
 
+        // Entity template design is authoritative, including explicitly cleared media.
+        // Do not copy template metadata over the composition's identity or history.
+        public static void ApplyTemplateProperties(VideoComposition composition, VideoCompositionTemplate template)
+        {
+            composition.DefaultLocale = String.IsNullOrWhiteSpace(template.DefaultLocale)
+                ? VideoComposition.DefaultLocaleCode : template.DefaultLocale;
+            composition.AspectRatio = template.AspectRatio;
+            composition.BackgroundMediaResource = template.BackgroundMediaResource;
+            composition.BackgroundAudioMediaResource = template.BackgroundAudioMediaResource;
+            composition.BackgroundAudioVolume = template.BackgroundAudioVolume;
+            composition.BackgroundAudioFadeInSeconds = template.BackgroundAudioFadeInSeconds;
+            composition.BackgroundAudioFadeOutSeconds = template.BackgroundAudioFadeOutSeconds;
+            composition.LoopBackgroundAudio = template.LoopBackgroundAudio;
+            composition.OutputMediaLibrary = template.OutputMediaLibrary;
+        }
+
+        // Keep only the entity-owned recording and graphic, not previously applied
+        // scene styling. The current scene controls background, audio, fades, and layout.
+        public static void PreservePresenterRecording(VideoCompositionBlock target, VideoCompositionBlock existing)
+        {
+            target.MediaResource = existing.MediaResource;
+            target.MediaResourceFileName = existing.MediaResourceFileName;
+            target.MediaResourceMimeType = existing.MediaResourceMimeType;
+            target.ThumbnailUrl = existing.ThumbnailUrl;
+            target.DurationSeconds = existing.DurationSeconds;
+            OverlaySupportingGraphic(target, existing);
+        }
+
         public static string ApplySelectedTemplate(VideoComposition composition, VideoCompositionTemplate template)
         {
             if (composition == null)
@@ -166,14 +194,10 @@ namespace LagoVista.MediaServices.Managers
             }
 
             var newContent = freshBlocks.Single(block => block.Role == VideoCompositionBlockRole.Content);
-            PreservePresenterTimeline(newContent, currentContent);
+            PreservePresenterRecording(newContent, currentContent);
 
             composition.Blocks = freshBlocks;
-            composition.DefaultLocale = String.IsNullOrWhiteSpace(template.DefaultLocale)
-                ? VideoComposition.DefaultLocaleCode : template.DefaultLocale;
-            // Reapplication does not replace composition-specific background or audio.
-            if (composition.OutputMediaLibrary == null)
-                composition.OutputMediaLibrary = template.OutputMediaLibrary;
+            ApplyTemplateProperties(composition, template);
 
             composition.SourceCompositionTemplateVersion = template.Version;
             composition.VideoDisclosurePolicyVersion = null;

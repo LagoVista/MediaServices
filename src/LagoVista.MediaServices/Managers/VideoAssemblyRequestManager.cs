@@ -203,7 +203,7 @@ namespace LagoVista.MediaServices.Managers
             effectiveComposition.CollectTemplateFields();
 
             if (TrexelVideoCompositionTemplateRefresh.AppliesTo(effectiveComposition) &&
-                effectiveComposition.Blocks.Any(b => b.Role == VideoCompositionBlockRole.Content && !b.PresenterAutoFit.HasValue))
+                effectiveComposition.Blocks.Any(b => b.Role == VideoCompositionBlockRole.Content && b.PresenterAutoFit != false))
             {
                 // Both the master composition and referenced block templates have
                 // now been resolved. Fit the restored presenter to its actual
@@ -225,7 +225,12 @@ namespace LagoVista.MediaServices.Managers
                     return InvokeResult<VideoAssemblyPreparationResult>.FromError(
                         "The Trexel presenter video must have valid cropped width and height metadata to assemble.");
 
-                TrexelPresenterLayout.Apply(presenterBlock, presenterMedia.Width.Value, presenterMedia.Height.Value);
+                if (presenterBlock.PresenterAutoFit == true ||
+                    effectiveComposition.AspectRatio?.Value != VideoProductionAspectRatio.Landscape16x9)
+                    TrexelPresenterLayout.FitAutomaticPresenter(presenterBlock, presenterMedia.Width.Value, presenterMedia.Height.Value,
+                        effectiveComposition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9);
+                else
+                    TrexelPresenterLayout.Apply(presenterBlock, presenterMedia.Width.Value, presenterMedia.Height.Value);
                 _adminLogger.Trace(
                     $"{this.Tag()} [TREXEL PRESENTER FIT] CompositionId={composition.Id}, Source={presenterMedia.Width}x{presenterMedia.Height}, Scale={presenterBlock.PresenterScale}, PositionX={presenterBlock.PresenterPositionX}, PositionY={presenterBlock.PresenterPositionY}");
             }
@@ -243,10 +248,13 @@ namespace LagoVista.MediaServices.Managers
                     var media = await _mediaServicesManager.GetMediaResourceRecordAsync(presenter.MediaResource.Id, org, user);
                     presenter.BackgroundMediaResource ??= effectiveComposition.BackgroundMediaResource ?? backdrop;
                     refreshedSlides = true;
-                    if (!presenter.PresenterAutoFit.HasValue && media?.Width > 0 && media.Height > 0)
+                    if (presenter.PresenterAutoFit != false && media?.Width > 0 && media.Height > 0)
                     {
-                        TrexelPresenterLayout.FitCapabilityPresenter(presenter, media.Width.Value, media.Height.Value,
-                            effectiveComposition.AspectRatio.Value == VideoProductionAspectRatio.Portrait9x16);
+                        if (presenter.PresenterAutoFit == true)
+                            TrexelPresenterLayout.FitAutomaticPresenter(presenter, media.Width.Value, media.Height.Value, effectiveComposition.AspectRatio.Value);
+                        else
+                            TrexelPresenterLayout.FitCapabilityPresenter(presenter, media.Width.Value, media.Height.Value,
+                                effectiveComposition.AspectRatio.Value == VideoProductionAspectRatio.Portrait9x16);
                         refreshedSlides = true;
                     }
                 }
@@ -340,7 +348,8 @@ namespace LagoVista.MediaServices.Managers
             // Keep the resolved background in the worker request, not as an authored
             // override on the saved presenter. A cleared override must inherit again.
             var effectiveInputHash = effectiveComposition.CalculateCurrentInputSha256();
-            foreach (var block in effectiveComposition.Blocks.Where(b => b.Type == VideoCompositionBlockType.Video && b.Role == VideoCompositionBlockRole.Content))
+            foreach (var block in effectiveComposition.Blocks.Where(b => b.Type == VideoCompositionBlockType.Video && b.Role == VideoCompositionBlockRole.Content &&
+                !TrexelVideoCompositionTemplateRefresh.AppliesTo(composition) && !capabilityRefresh))
             {
                 var original = composition.Blocks.FirstOrDefault(b => b.Id == block.Id);
                 if (original == null) continue;
@@ -359,6 +368,8 @@ namespace LagoVista.MediaServices.Managers
                 // The presenter media is retained by TrexelVideoCompositionTemplateRefresh.
                 composition.Blocks = effectiveComposition.Blocks;
                 composition.DefaultLocale = effectiveComposition.DefaultLocale;
+                composition.AspectRatio = effectiveComposition.AspectRatio;
+                composition.OutputMediaLibrary = effectiveComposition.OutputMediaLibrary;
                 composition.BackgroundMediaResource = effectiveComposition.BackgroundMediaResource;
                 composition.BackgroundAudioMediaResource = effectiveComposition.BackgroundAudioMediaResource;
                 composition.BackgroundAudioVolume = effectiveComposition.BackgroundAudioVolume;
@@ -372,6 +383,9 @@ namespace LagoVista.MediaServices.Managers
             if (capabilityRefresh)
             {
                 composition.Blocks = effectiveComposition.Blocks;
+                composition.DefaultLocale = effectiveComposition.DefaultLocale;
+                composition.AspectRatio = effectiveComposition.AspectRatio;
+                composition.OutputMediaLibrary = effectiveComposition.OutputMediaLibrary;
                 composition.BackgroundMediaResource = effectiveComposition.BackgroundMediaResource;
                 composition.BackgroundAudioMediaResource = effectiveComposition.BackgroundAudioMediaResource;
                 composition.BackgroundAudioVolume = effectiveComposition.BackgroundAudioVolume;
@@ -1127,7 +1141,9 @@ namespace LagoVista.MediaServices.Managers
                 resolved.SortOrder = block.SortOrder;
                 resolved.SourceBlockTemplate = block.SourceBlockTemplate;
                 resolved.Role = block.Role;
-                if (block.AudioMediaResource?.Id != null) resolved.AudioMediaResource = block.AudioMediaResource;
+                var entityTemplate = TrexelVideoCompositionTemplateRefresh.AppliesTo(composition) ||
+                    composition.SourceEntityType == "BusinessCapability";
+                if (!entityTemplate && block.AudioMediaResource?.Id != null) resolved.AudioMediaResource = block.AudioMediaResource;
                 if (block.Role == VideoCompositionBlockRole.Content || (block.Type == VideoCompositionBlockType.Video &&
                     block.PresenterAutoFit.HasValue && !String.IsNullOrWhiteSpace(block.MediaResource?.Id)))
                 {
@@ -1139,7 +1155,12 @@ namespace LagoVista.MediaServices.Managers
                     if (block.DurationSeconds.HasValue)
                         resolved.DurationSeconds = block.DurationSeconds;
                     if (block.Type == VideoCompositionBlockType.Video)
-                        TrexelVideoCompositionTemplateRefresh.PreservePresenterTimeline(resolved, block);
+                    {
+                        if (entityTemplate)
+                            TrexelVideoCompositionTemplateRefresh.PreservePresenterRecording(resolved, block);
+                        else
+                            TrexelVideoCompositionTemplateRefresh.PreservePresenterTimeline(resolved, block);
+                    }
                     // A linked block's cached background must never override the current template.
                     resolved.BackgroundMediaResource = template.Block.BackgroundMediaResource;
                 }

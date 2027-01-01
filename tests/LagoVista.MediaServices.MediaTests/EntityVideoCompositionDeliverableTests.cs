@@ -204,12 +204,12 @@ namespace LagoVista.MediaServices.MediaTests
             Assert.AreEqual(.8, composition.Blocks[0].PresenterScale);
             Assert.AreEqual("Existing presenter", composition.Blocks[0].CompositionLabels[0].Text);
             Assert.AreEqual("new-ending", composition.Blocks[1].MediaResource.Id);
-            Assert.AreEqual("existing-backdrop", composition.BackgroundMediaResource.Id);
-            Assert.AreEqual("existing-music", composition.BackgroundAudioMediaResource.Id);
-            Assert.AreEqual(.2, composition.BackgroundAudioVolume);
-            Assert.AreEqual(1d, composition.BackgroundAudioFadeInSeconds);
-            Assert.AreEqual(2d, composition.BackgroundAudioFadeOutSeconds);
-            Assert.IsTrue(composition.LoopBackgroundAudio);
+            Assert.AreEqual("new-backdrop", composition.BackgroundMediaResource.Id);
+            Assert.AreEqual("music", composition.BackgroundAudioMediaResource.Id);
+            Assert.AreEqual(.35, composition.BackgroundAudioVolume);
+            Assert.AreEqual(3d, composition.BackgroundAudioFadeInSeconds);
+            Assert.AreEqual(4d, composition.BackgroundAudioFadeOutSeconds);
+            Assert.IsFalse(composition.LoopBackgroundAudio);
             var refreshed = composition.Blocks.Skip(2).ToArray();
             CollectionAssert.AreEqual(ids, refreshed.Select(b => b.Id).ToArray());
             CollectionAssert.AreEqual(new[] { "audio-1", "audio-2" }, refreshed.Select(b => b.AudioMediaResource.Id).ToArray());

@@ -710,7 +710,7 @@ namespace LagoVista.MediaServices.Managers
                 if (old == null) continue;
                 block.Id = old.Id;
                 if (block.Type == VideoCompositionBlockType.Video && block.Role == VideoCompositionBlockRole.Content)
-                    TrexelVideoCompositionTemplateRefresh.PreservePresenterTimeline(block, old);
+                    TrexelVideoCompositionTemplateRefresh.PreservePresenterRecording(block, old);
                 if (isSlide)
                 {
                     // Generated labels get new IDs during expansion; retain them on
@@ -724,7 +724,7 @@ namespace LagoVista.MediaServices.Managers
             }
             var before = composition.CalculateCurrentInputSha256();
             composition.Blocks = fresh;
-            // Reapplication does not replace composition-specific background or audio.
+            TrexelVideoCompositionTemplateRefresh.ApplyTemplateProperties(composition, template);
             composition.SourceCompositionTemplate = template.ToEntityHeader();
             composition.SourceCompositionTemplateVersion = template.Version;
             composition.SourcePresenterTitle = presenterContent.Title;
