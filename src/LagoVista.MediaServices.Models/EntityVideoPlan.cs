@@ -40,6 +40,19 @@ namespace LagoVista.MediaServices.Models
             return matches?.Length == 1 ? matches[0] : null;
         }
 
+        public static EntityVideoPlan EvaluatePostPresenter(string url, VideoComposition composition, string templateId,
+            int version, bool presenterReady, bool outputReady)
+        {
+            var plan = Evaluate(url, composition, templateId, version, presenterReady, outputReady, false);
+            if (plan.Next == EntityVideoStep.PreparePresenter) plan.Next = EntityVideoStep.NeedsPresenter;
+            return plan;
+        }
+
+        public static bool RequiresReview(VideoComposition composition, string templateId) =>
+            composition != null &&
+            ((!String.IsNullOrWhiteSpace(composition.SourceCompositionTemplate?.Id) && composition.SourceCompositionTemplate.Id != templateId) ||
+            (VimeoId(composition.VimeoVideoUrl) != null && (String.IsNullOrWhiteSpace(composition.PublishedTemplateId) || !(composition.PublishedTemplateVersion > 0))));
+
         public static EntityVideoPlan Evaluate(string url, VideoComposition composition, string templateId,
             int version, bool presenterReady, bool outputReady, bool templatesOnly)
         {

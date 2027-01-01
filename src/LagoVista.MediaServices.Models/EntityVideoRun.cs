@@ -14,6 +14,9 @@ namespace LagoVista.MediaServices.Models
         public string TrexelId { get; set; }
         public string ConfirmedLookId { get; set; }
         public bool TemplatesOnly { get; set; }
+        public bool PostPresenterOnly { get; set; }
+        public string Orientation { get; set; }
+        public bool ConfirmTemplateReview { get; set; }
     }
 
     public sealed class EntityVideoRun

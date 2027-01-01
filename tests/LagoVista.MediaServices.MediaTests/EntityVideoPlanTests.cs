@@ -76,6 +76,28 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void PostPresenterPlanSkipsCurrentAndNeverPreparesPresenter()
+        {
+            var c = new VideoComposition { VimeoVideoUrl = "https://vimeo.com/123", PublishedTemplateId = "t", PublishedTemplateVersion = 1 };
+            Assert.AreEqual(EntityVideoStep.Done, EntityVideoPlan.EvaluatePostPresenter(c.VimeoVideoUrl, c, "t", 1, false, false).Next);
+            Assert.AreEqual(EntityVideoStep.UpdateUrl, EntityVideoPlan.EvaluatePostPresenter(null, c, "t", 1, false, false).Next);
+            Assert.AreEqual(EntityVideoStep.NeedsPresenter, EntityVideoPlan.EvaluatePostPresenter(null, null, "t", 1, false, false).Next);
+            Assert.AreEqual(EntityVideoStep.ApplyTemplate, EntityVideoPlan.EvaluatePostPresenter(c.VimeoVideoUrl, c, "t", 2, true, false).Next);
+            c.AssembledTemplateId = "t"; c.AssembledTemplateVersion = 2;
+            Assert.AreEqual(EntityVideoStep.Publish, EntityVideoPlan.EvaluatePostPresenter(c.VimeoVideoUrl, c, "t", 2, false, true).Next);
+            Assert.AreEqual("https://vimeo.com/123", c.VimeoVideoUrl);
+        }
+
+        [TestMethod]
+        public void UnknownPublicationRequiresReview()
+        {
+            var c = new VideoComposition { VimeoVideoUrl = "https://vimeo.com/123" };
+            Assert.IsTrue(EntityVideoPlan.RequiresReview(c, "t"));
+            c.PublishedTemplateId = "t"; c.PublishedTemplateVersion = 1;
+            Assert.IsFalse(EntityVideoPlan.RequiresReview(c, "t"));
+        }
+
+        [TestMethod]
         public void ExplicitLookNeverFallsBackToPrimary()
         {
             var a = new VideoAvatar();

@@ -64,7 +64,12 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public async Task<InvokeResult<EntityVideoRun>> StartAsync(EntityVideoAction action, EntityHeader org, EntityHeader user, CancellationToken ct)
         {
-            EntityVideoPlan.TemplateKey(action.EntityType, false);
+            if (action.PostPresenterOnly)
+            {
+                if (action.EntityType != "VirtualTeamMember" || action.Orientation is not ("landscape" or "portrait" or "both"))
+                    return InvokeResult<EntityVideoRun>.FromError("Select a Trexel and landscape, portrait or both.");
+            }
+            else EntityVideoPlan.TemplateKey(action.EntityType, false);
             var manager = Get<IEntityVideoCompositionManager>();
             var source = await manager.GetSourceAsync(action.EntityType, action.EntityId, org, user, ct);
             if (source == null) return InvokeResult<EntityVideoRun>.FromError("Entity not found.");
@@ -72,7 +77,9 @@ namespace LagoVista.MediaServices.CloudRepos
             if (action.EntityType == "VirtualTeamMember")
             {
                 action.TrexelId = action.EntityId;
-                if (!action.TemplatesOnly && source.Entity.GetType().GetProperty("AvatarImage")?.GetValue(source.Entity) == null)
+                if (action.PostPresenterOnly && (source.Entity.IsDraft || source.Entity.IsDeleted == true))
+                    return InvokeResult<EntityVideoRun>.FromError("Only active, non-draft Trexels can be completed.");
+                if (!action.PostPresenterOnly && !action.TemplatesOnly && source.Entity.GetType().GetProperty("AvatarImage")?.GetValue(source.Entity) == null)
                     return InvokeResult<EntityVideoRun>.FromError("Add a profile image before starting video production.");
             }
             await table.CreateIfNotExistsAsync(ct);
@@ -80,7 +87,7 @@ namespace LagoVista.MediaServices.CloudRepos
             var prior = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, key, cancellationToken: ct);
             var row = prior.HasValue ? prior.Value : new TableEntity(org.Id, key);
             if (prior.HasValue && Read(row).Pending) return InvokeResult<EntityVideoRun>.Create(Read(row));
-            var run = new EntityVideoRun { Action = action, RunId = Guid.NewGuid().ToId(), Stage = "Queued" };
+            var run = new EntityVideoRun { Action = action, RunId = Guid.NewGuid().ToId(), Stage = "Queued", Portrait = action.PostPresenterOnly && action.Orientation == "portrait" };
             action.EntityId = source.Entity.Id;
             row["Data"] = JsonConvert.SerializeObject(run);
             row["Org"] = JsonConvert.SerializeObject(org);
@@ -167,8 +174,152 @@ namespace LagoVista.MediaServices.CloudRepos
             return result.Result;
         }
 
+        // Explicit post-presenter completion. Never invokes an avatar or presenter generation API.
+        private async Task AdvancePostPresenter(EntityVideoRun run, EntityHeader org, EntityHeader user, Func<Task> checkpoint, CancellationToken ct)
+        {
+            var a = run.Action;
+            var manager = Get<IEntityVideoCompositionManager>();
+            var source = await manager.GetSourceAsync(a.EntityType, a.EntityId, org, user, ct);
+            if (source == null || source.Entity.IsDraft || source.Entity.IsDeleted == true)
+                throw new InvalidOperationException("Trexel is not active.");
+            await Get<Managers.EntityVideoCompositionManager>().AuthorizeProductionAsync(source, org, user);
+            var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
+            var property = run.Portrait ? "PortraitIntroVideoUrl" : "LandscapeIntroVideoUrl";
+            var otherProperty = run.Portrait ? "LandscapeIntroVideoUrl" : "PortraitIntroVideoUrl";
+            var url = source.Entity.GetType().GetProperty(property)?.GetValue(source.Entity) as string;
+            var otherUrl = source.Entity.GetType().GetProperty(otherProperty)?.GetValue(source.Entity) as string;
+            var policy = await Get<IEntityVideoTemplatePolicy>().GetAsync(org, user);
+            var targetId = policy.Resolve(a.EntityType, run.Portrait, info);
+            if (String.IsNullOrWhiteSpace(targetId))
+                throw new InvalidOperationException("Configure the target template.");
+            var master = await Get<IVideoCompositionTemplateManager>().GetVideoCompositionTemplateAsync(targetId, org, user);
+            if (!EntityVideoTemplateDefaults.IsValidSelection(master, run.Portrait))
+                throw new InvalidOperationException("The selected target template is inactive or has the wrong orientation.");
+            var binding = run.Portrait ? info.Deliverables?.LastOrDefault(d => d.Key == "portrait") : null;
+            run.CompositionId ??= (run.Portrait ? binding?.Composition : info.Composition)?.Id;
+            var c = run.CompositionId == null ? null : await Get<IVideoCompositionManager>().GetVideoCompositionAsync(run.CompositionId, org, user);
+            if (run.CompositionId != null && c == null)
+                throw new InvalidOperationException("The bound composition is unavailable.");
+
+            if (run.Stage == "Submitting assembly" || run.Stage == "Submitting publication")
+            {
+                if (c?.AssemblyState?.AttemptId == null || c.AssemblyState.AttemptId == run.AttemptId)
+                    throw new InvalidOperationException("Submission interrupted. Check the workbench before resuming.");
+                run.AttemptId = c.AssemblyState.AttemptId;
+                run.Stage = run.Stage == "Submitting assembly" ? "Waiting for assembly" : "Waiting for publication";
+            }
+            var waiting = run.Stage == "Waiting for assembly" || run.Stage == "Waiting for publication" || run.Stage == "Waiting for processor";
+            if (waiting)
+            {
+                if (c?.AssemblyState?.AttemptId == null || c.AssemblyState.AttemptId != run.AttemptId)
+                    throw new InvalidOperationException("Processor attempt changed.");
+                if (c.AssemblyState.Stage == VideoCompositionAssemblyStage.Failed)
+                    throw new InvalidOperationException("Processor failed. Check attempt " + run.AttemptId);
+                if (c.AssemblyState.Stage != VideoCompositionAssemblyStage.Completed) return;
+            }
+            if (c?.AssemblyState != null && c.AssemblyState.Stage != VideoCompositionAssemblyStage.None &&
+                c.AssemblyState.Stage != VideoCompositionAssemblyStage.Completed && c.AssemblyState.Stage != VideoCompositionAssemblyStage.Failed)
+            {
+                run.Stage = "Waiting for processor";
+                run.AttemptId = c.AssemblyState.AttemptId;
+                return;
+            }
+            // Reconcile already published or assembled work without requiring presenter footage.
+            var plan = EntityVideoPlan.EvaluatePostPresenter(url, c, master.Id, master.Version, false,
+                c?.OutputMediaResource?.Id != null && c.IsCurrent);
+            if (plan.Next == EntityVideoStep.Done || plan.Next == EntityVideoStep.UpdateUrl)
+            {
+                if (plan.Next == EntityVideoStep.UpdateUrl)
+                {
+                    var vimeoId = EntityVideoPlan.VimeoId(c.VimeoVideoUrl);
+                    if (vimeoId == null || vimeoId == EntityVideoPlan.VimeoId(otherUrl))
+                        throw new InvalidOperationException("Publication must have a valid Vimeo URL distinct from the other orientation.");
+                    var patch = await Get<IEntityUtilsRepository>().PatchEntityFieldsAsync(a.EntityId,
+                        new Dictionary<string, JToken> { [property] = new JValue(c.VimeoVideoUrl) }, user, ct);
+                    if (!patch.Successful) throw new InvalidOperationException(patch.Errors.First().Message);
+                }
+                if (a.Orientation == "both" && !run.Portrait)
+                {
+                    run.Portrait = true;
+                    run.DeliverableId = run.AttemptId = run.ProductionId = run.CompositionId = null;
+                    run.Stage = "Queued";
+                    EntityVideoWake.Notify();
+                }
+                else run.Stage = "Completed";
+                return;
+            }
+            if (EntityVideoPlan.RequiresReview(c, master.Id) && !a.ConfirmTemplateReview)
+                throw new InvalidOperationException("Review the template migration or unknown publication provenance before replacing the video.");
+            if (run.Stage == "Waiting for publication")
+                throw new InvalidOperationException("Publication completed without matching template provenance.");
+            if (run.Stage == "Waiting for assembly" && plan.Next != EntityVideoStep.Publish)
+                throw new InvalidOperationException("Assembly completed without matching template provenance.");
+
+            VideoProduction p = null;
+            var fallback = false;
+            if (plan.Next != EntityVideoStep.Publish)
+            {
+                var productions = Get<IVideoProductionManager>();
+                var id = (run.Portrait ? binding?.VideoProduction : info.VideoProduction)?.Id;
+                if (!String.IsNullOrWhiteSpace(id)) p = await productions.GetVideoProductionAsync(id, org, user);
+                bool Ready(VideoProduction candidate) => EntityVideoPlan.PresenterReady(candidate?.Status?.Value, candidate?.FinalVideoMediaResource?.Id);
+                if (run.Portrait && !Ready(p) && !String.IsNullOrWhiteSpace(info.VideoProduction?.Id))
+                {
+                    var landscape = await productions.GetVideoProductionAsync(info.VideoProduction.Id, org, user);
+                    if (Ready(landscape)) { p = landscape; fallback = true; }
+                }
+                if (!Ready(p)) throw new InvalidOperationException("No completed reusable presenter. Create the presenter in the existing workbench.");
+                run.ProductionId = p.Id;
+                plan = EntityVideoPlan.EvaluatePostPresenter(url, c, master.Id, master.Version, true, false);
+            }
+            var next = plan.Next;
+            if (next == EntityVideoStep.Assemble && (fallback || c.Blocks?.SingleOrDefault(b => b.Role == VideoCompositionBlockRole.Content)?.MediaResource?.Id != p.FinalVideoMediaResource.Id))
+                next = EntityVideoStep.ApplyTemplate;
+            if (next == EntityVideoStep.Assemble || next == EntityVideoStep.Publish)
+            {
+                var assemble = next == EntityVideoStep.Assemble;
+                run.Stage = assemble ? "Submitting assembly" : "Submitting publication";
+                run.AttemptId = c.AssemblyState?.AttemptId;
+                await checkpoint();
+                var processor = Get<IVideoAssemblyRequestManager>();
+                var job = Require(assemble ? await processor.PrepareAssemblyRequestAsync(c.Id, 3, org, user, ct)
+                    : await processor.PrepareVimeoPublishRequestAsync(c.Id, org, user, ct));
+                run.AttemptId = job.Composition.AssemblyState.AttemptId;
+                run.Stage = assemble ? "Waiting for assembly" : "Waiting for publication";
+                return;
+            }
+            if (next != EntityVideoStep.ApplyTemplate)
+                throw new InvalidOperationException("No post-presenter action is available.");
+            if (run.Stage == "Composition ready")
+                throw new InvalidOperationException("The applied composition does not match the target or presenter.");
+            if (fallback)
+            {
+                binding ??= new EntityVideoCompositionDeliverable { Key = "portrait", Name = "Portrait" };
+                binding.VideoProduction = p.ToEntityHeader();
+                binding.VideoAvatar = p.VideoAvatar ?? info.VideoAvatar;
+                info.Deliverables ??= new List<EntityVideoCompositionDeliverable>();
+                if (!info.Deliverables.Contains(binding)) info.Deliverables.Add(binding);
+                var linked = await manager.PatchVideoCompositionInfoAsync(a.EntityType, a.EntityId, info, org, user, ct);
+                if (!linked.Successful) throw new InvalidOperationException(linked.Errors.First().Message);
+            }
+            run.Stage = "Applying template";
+            await checkpoint();
+            run.CompositionId = Require(await Get<IEntityVideoProductionOrchestrator>().CreateCompositionAsync(
+                new CreateEntityVideoCompositionFromProductionRequest {
+                    EntityType = a.EntityType, EntityId = a.EntityId, VideoAvatarId = p.VideoAvatar?.Id ?? info.VideoAvatar?.Id,
+                    DeliverableKey = run.Portrait ? "portrait" : null, RunId = run.RunId, CompositionTemplateId = master.Id
+                }, org, user, ct)).Composition.Id;
+            run.Stage = "Composition ready";
+            EntityVideoWake.Notify();
+        }
+
         private async Task Advance(EntityVideoRun run, EntityHeader org, EntityHeader user, Func<Task> checkpoint, CancellationToken ct)
         {
+            if (run.Action.PostPresenterOnly)
+            {
+                await AdvancePostPresenter(run, org, user, checkpoint, ct);
+                return;
+            }
             var a = run.Action;
             var manager = Get<IEntityVideoCompositionManager>();
             var source = await manager.GetSourceAsync(a.EntityType, a.EntityId, org, user, ct);
