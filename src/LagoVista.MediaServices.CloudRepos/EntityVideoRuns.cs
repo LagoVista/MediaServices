@@ -168,7 +168,7 @@ namespace LagoVista.MediaServices.CloudRepos
             return InvokeResult<EntityVideoRun>.Create(run);
         }
 
-        private static bool PostPresenterType(string entityType) => entityType is "VirtualTeamMember" or "BusinessCapability";
+        private static bool PostPresenterType(string entityType) => entityType == "VirtualTeamMember" || entityType == "BusinessCapability";
 
         private static string PinCapabilityDeliverable(EntityVideoAction action, EntityVideoCompositionInfo info, bool portrait)
         {
@@ -188,7 +188,7 @@ namespace LagoVista.MediaServices.CloudRepos
         {
             if (action.PostPresenterOnly)
             {
-                if (!PostPresenterType(action.EntityType) || action.Orientation is not ("landscape" or "portrait" or "both"))
+                if (!PostPresenterType(action.EntityType) || (action.Orientation != "landscape" && action.Orientation != "portrait" && action.Orientation != "both"))
                     return InvokeResult<EntityVideoRun>.FromError("Select a Trexel or Business Capability and landscape, portrait or both.");
             }
             else EntityVideoPlan.TemplateKey(action.EntityType, false);
@@ -249,7 +249,7 @@ namespace LagoVista.MediaServices.CloudRepos
             if (request == null || !Guid.TryParse(request.BatchId, out var batchGuid) ||
                 request.Actions == null || request.Actions.Count == 0 || request.Actions.Count > 99 ||
                 request.Actions.Any(a => a == null || !PostPresenterType(a.EntityType) ||
-                    String.IsNullOrWhiteSpace(a.EntityId) || a.Orientation is not ("landscape" or "portrait" or "both")) ||
+                    String.IsNullOrWhiteSpace(a.EntityId) || (a.Orientation != "landscape" && a.Orientation != "portrait" && a.Orientation != "both")) ||
                 request.Actions.Select(a => a.EntityType).Distinct().Count() != 1 ||
                 request.Actions.Select(a => a.EntityId.ToUpperInvariant()).Distinct().Count() != request.Actions.Count)
                 return InvokeResult<EntityVideoBatch>.FromError("Select 1–99 distinct active entities of the same type with a valid orientation.");

@@ -951,8 +951,9 @@ namespace LagoVista.MediaServices.Managers
                 if (selectedTemplateId != null && (capability.SourceEntity?.Id != entityId ||
                     capability.SourceDeliverableId != deliverableId || !EntityVideoPlan.PreparedCapability(capability)))
                     return InvokeResult<VideoComposition>.FromError("The capability composition does not match a prepared deliverable.");
-                if (selectedTemplateId != null && (capability.Status?.Value is VideoCompositionStatus.Preparing or VideoCompositionStatus.Queued or
-                    VideoCompositionStatus.Assembling or VideoCompositionStatus.Uploading or VideoCompositionStatus.ProcessingAtVimeo))
+                if (selectedTemplateId != null && (capability.Status?.Value == VideoCompositionStatus.Preparing ||
+                    capability.Status?.Value == VideoCompositionStatus.Queued || capability.Status?.Value == VideoCompositionStatus.Assembling ||
+                    capability.Status?.Value == VideoCompositionStatus.Uploading || capability.Status?.Value == VideoCompositionStatus.ProcessingAtVimeo))
                     return InvokeResult<VideoComposition>.FromError("Wait for the current assembly or publication to finish.");
                 var refreshed = await RefreshCapabilityTemplateAsync(capability, org, user, cancellationToken, selectedTemplateId);
                 if (!refreshed.Successful) return refreshed.ToInvokeResult<VideoComposition>();
