@@ -24,9 +24,15 @@ namespace LagoVista.MediaServices.Managers
             IDependencyManager dependencies, ISecurity security) : base(logger, config, dependencies, security)
         { _repo = repo; _templates = templates; _entities = entities; }
 
+        private static string RecordId(string orgId)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes("entity-video-template-defaults:" + orgId.ToLowerInvariant())), 0, 16).Replace("-", "");
+        }
+
         private static EntityVideoTemplateDefaults NewRecord(EntityHeader org, EntityHeader user) => new EntityVideoTemplateDefaults
         {
-            Id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("entity-video-template-defaults:" + org.Id.ToLowerInvariant()))).Substring(0, 32), EntityType = nameof(EntityVideoTemplateDefaults), OwnerOrganization = org, Name = "Entity Video Template Defaults", Key = "entity-video-template-defaults",
+            Id = RecordId(org.Id), EntityType = nameof(EntityVideoTemplateDefaults), OwnerOrganization = org, Name = "Entity Video Template Defaults", Key = "entity-video-template-defaults",
             CreatedBy = user, CreationDate = UtcTimestamp.Now, LastUpdatedBy = user, LastUpdatedDate = UtcTimestamp.Now
         };
 
