@@ -84,7 +84,7 @@ namespace LagoVista.MediaServices.MediaTests
                     requestMarker = request.ServiceProvider.GetRequiredService<ScopeMarker>();
                     var manager = request.ServiceProvider.GetRequiredService<IVideoAvatarManager>();
                     typeof(VideoAvatarManager).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)
-                        .Invoke(manager, new object[] { avatar.Id, org, user });
+                        .Invoke(manager, new object[] { avatar.Id.ToString(), org, user });
                     Assert.AreEqual(0, reads);
                 }
 
