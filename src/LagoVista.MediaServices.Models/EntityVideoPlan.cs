@@ -9,9 +9,13 @@ namespace LagoVista.MediaServices.Models
     {
         public const int MaximumConcurrentAssemblies = 2;
         public const string AssemblyCapacityWaitMessage = "Waiting for assembly capacity (maximum two assemblies).";
+        // The final callback stamps the attempt's CompletedUtc. Applying a newer template
+        // deliberately resets composition status/readiness, but preserves that terminal attempt.
+        // Freshness is evaluated separately using the current and produced input fingerprints.
         public static bool ProcessorCompletionRecorded(VideoComposition composition) =>
             composition?.AssemblyState?.Stage == VideoCompositionAssemblyStage.Completed &&
-            composition.Status?.Value == VideoCompositionStatus.Completed;
+            (composition.Status?.Value == VideoCompositionStatus.Completed ||
+             !String.IsNullOrWhiteSpace(composition.AssemblyState.CompletedUtc));
 
         public static bool PresenterReady(VideoProductionStatus? status, string mediaId) =>
             (status == VideoProductionStatus.ProviderVideoReady || status == VideoProductionStatus.Completed) &&

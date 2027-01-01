@@ -122,6 +122,59 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void UpdatedTemplateDoesNotWaitForPreviouslyCompletedProcessorAttempt()
+        {
+            var c = new VideoComposition
+            {
+                VimeoVideoUrl = "https://vimeo.com/123",
+                SourceCompositionTemplate = LagoVista.Core.Models.EntityHeader.Create("t", "Template"),
+                SourceCompositionTemplateVersion = 2,
+                ExecutionTemplateId = "t",
+                ExecutionTemplateVersion = 1,
+                AssembledTemplateId = "t",
+                AssembledTemplateVersion = 1,
+                PublishedTemplateId = "t",
+                PublishedTemplateVersion = 1,
+                CurrentInputSha256 = "new-input",
+                ExecutionInputSha256 = "old-input",
+                OutputInputSha256 = "old-input",
+                IsReady = false,
+                AssemblyState = new VideoCompositionAssemblyState
+                {
+                    AttemptId = "previous-attempt",
+                    Stage = VideoCompositionAssemblyStage.Completed,
+                    CompletedUtc = "2027-01-01T13:42:42Z"
+                }
+            };
+            c.SetStatus(VideoCompositionStatus.Draft);
+
+            Assert.IsTrue(EntityVideoPlan.ProcessorCompletionRecorded(c));
+            Assert.IsFalse(c.IsCurrent);
+            Assert.AreEqual(EntityVideoStep.Assemble,
+                EntityVideoPlan.EvaluatePostPresenter(c.VimeoVideoUrl, c, "t", 2, true, c.IsCurrent).Next);
+            Assert.AreEqual("https://vimeo.com/123", c.VimeoVideoUrl);
+
+            // A new attempt starts with its own assembly state; Completed progress alone
+            // must never be treated as the terminal callback, even with an older output.
+            c.ExecutionInputSha256 = c.CurrentInputSha256;
+            c.AssemblyState = new VideoCompositionAssemblyState
+            {
+                AttemptId = "new-attempt",
+                Stage = VideoCompositionAssemblyStage.Completed
+            };
+            c.SetStatus(VideoCompositionStatus.Assembling);
+            Assert.IsFalse(EntityVideoPlan.ProcessorCompletionRecorded(c));
+
+            c.AssemblyState.CompletedUtc = "2027-01-01T13:50:00Z";
+            c.OutputInputSha256 = c.ExecutionInputSha256;
+            c.IsReady = true;
+            c.RecordCompletedTemplate(false);
+            c.SetStatus(VideoCompositionStatus.Completed);
+            Assert.IsTrue(EntityVideoPlan.ProcessorCompletionRecorded(c));
+            Assert.IsTrue(c.IsCurrent);
+        }
+
+        [TestMethod]
         public void UnknownPublicationRequiresReview()
         {
             var c = new VideoComposition { VimeoVideoUrl = "https://vimeo.com/123" };
