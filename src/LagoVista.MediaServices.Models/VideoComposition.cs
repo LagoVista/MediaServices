@@ -868,6 +868,11 @@ namespace LagoVista.MediaServices.Models
                 ProductionCodes = AssemblyHistory?.Where(a => !String.IsNullOrWhiteSpace(a?.ProductionCode)).Select(a => a.ProductionCode).Distinct().ToList(),
                 TotalDurationSeconds = CalculateKnownDurationSeconds(),
                 VimeoVideoUrl = VimeoVideoUrl,
+                SourceCompositionTemplate = SourceCompositionTemplate,
+                SourceCompositionTemplateVersion = SourceCompositionTemplateVersion > 0 ? SourceCompositionTemplateVersion : (int?)null,
+                AssembledTemplateId = AssembledTemplateId,
+                AssembledTemplateVersion = AssembledTemplateVersion,
+                AssemblyStage = AssemblyState?.Stage.ToString(),
                 PublishedTemplateId = PublishedTemplateId,
                 PublishedTemplateVersion = PublishedTemplateVersion,
                 SubmittedUtc = SubmittedUtc,
@@ -1460,6 +1465,12 @@ namespace LagoVista.MediaServices.Models
         GetListUrl: "/api/media/videocompositions", SaveUrl: "/api/media/videocomposition", GetUrl: "/api/media/videocomposition/{id}", FactoryUrl: "/api/media/videocomposition/factory", DeleteUrl: "/api/media/videocomposition/{id}")]
     public class VideoCompositionSummary : SummaryData
     {
+        public EntityHeader SourceCompositionTemplate { get; set; }
+        public int? SourceCompositionTemplateVersion { get; set; }
+        public string AssembledTemplateId { get; set; }
+        public int? AssembledTemplateVersion { get; set; }
+        public string AssemblyStage { get; set; }
+
         public List<string> ProductionCodes { get; set; }
         public string PublishedTemplateId { get; set; }
         public int? PublishedTemplateVersion { get; set; }

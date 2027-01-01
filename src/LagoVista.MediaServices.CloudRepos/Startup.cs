@@ -37,6 +37,7 @@ namespace LagoVista.MediaServices.CloudRepos
             services.AddTransient<IVideoCompositionRepo, VideoCompositionRepo>();
             services.AddTransient<IVideoCompositionTemplateRepo, VideoCompositionTemplateRepo>();
             services.AddTransient<IEntityVideoCompositionRepo, EntityVideoCompositionRepo>();
+            services.AddTransient<IEntityVideoTemplateDefaultsRepo, EntityVideoTemplateDefaultsRepo>();
             services.AddTransient<IVideoCompositionBlockTemplateRepo, VideoCompositionBlockTemplateRepo>();
 
             services.AddTransient<IMediaLibraryRepo, MediaLibraryRepo>();

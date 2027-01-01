@@ -26,6 +26,7 @@ namespace LagoVista.MediaServices
             services.AddTransient<IVideoCompositionTemplateManager, VideoCompositionTemplateManager>();
             services.AddTransient<EntityVideoCompositionManager>();
             services.AddTransient<IEntityVideoCompositionManager, EntityVideoCompositionManager>();
+            services.AddTransient<IEntityVideoTemplatePolicy, EntityVideoTemplatePolicy>();
             services.AddTransient<IEntityVideoProductionOrchestrator, EntityVideoProductionOrchestrator>();
             services.AddTransient<IEntityVideoCompositionContinuation, EntityVideoCompositionContinuation>();
             services.AddTransient<IVideoCompositionBlockTemplateManager, VideoCompositionBlockTemplateManager>();

@@ -18,6 +18,10 @@ namespace LagoVista.MediaServices.Models
     // are recorded in Deliverables rather than replacing the original association.
     public sealed class EntityVideoCompositionInfo
     {
+        // Explicit policy choices; never inferred from historical composition metadata.
+        public string LandscapeTemplateOverrideId { get; set; }
+        public string PortraitTemplateOverrideId { get; set; }
+
         public EntityHeader Composition { get; set; }
 
         public EntityHeader CompositionTemplate { get; set; }

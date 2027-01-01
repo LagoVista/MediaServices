@@ -19,6 +19,22 @@ namespace LagoVista.MediaServices.Rest.Controllers
     public class EntityVideoCompositionController : LagoVistaBaseController
     {
         [Authorize]
+        [HttpGet("/api/media/entityvideotemplatedefaults")]
+        public Task<EntityVideoTemplateDefaults> GetTemplateDefaultsAsync([FromServices] IEntityVideoTemplatePolicy policy)
+            => policy.GetAsync(OrgEntityHeader, UserEntityHeader);
+
+        [Authorize]
+        [HttpPost("/api/media/entityvideotemplatedefaults")]
+        public Task<InvokeResult> SaveTemplateDefaultsAsync([FromBody] EntityVideoTemplateDefaults defaults, [FromServices] IEntityVideoTemplatePolicy policy)
+            => policy.SaveAsync(defaults, OrgEntityHeader, UserEntityHeader);
+
+        [Authorize]
+        [HttpPut("/api/media/entityvideocomposition/{entityType}/{entityId}/templateoverrides")]
+        public Task<InvokeResult> SaveTemplateOverridesAsync(string entityType, string entityId, [FromBody] EntityVideoTemplateOverrides overrides,
+            [FromServices] IEntityVideoTemplatePolicy policy, CancellationToken ct = default)
+            => policy.SaveOverridesAsync(entityType, entityId, overrides, OrgEntityHeader, UserEntityHeader, ct);
+
+        [Authorize]
         [HttpPost("/api/media/entityvideorun")]
         public Task<InvokeResult<EntityVideoRun>> StartVideoRunAsync([FromBody] EntityVideoAction action, [FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
             => runs.StartAsync(action, OrgEntityHeader, UserEntityHeader, ct);
