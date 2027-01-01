@@ -633,14 +633,17 @@ namespace LagoVista.MediaServices.Managers
             return await CreateCompositionCoreAsync(request, org, user, cancellationToken, blocks, trexel.GetContent());
         }
 
-        public async Task<InvokeResult> RefreshCapabilityTemplateAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default)
+        public Task<InvokeResult> RefreshCapabilityTemplateAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default) =>
+            RefreshCapabilityTemplateAsync(composition, org, user, cancellationToken, null);
+
+        private async Task<InvokeResult> RefreshCapabilityTemplateAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, string selectedTemplateId)
         {
             if (composition?.SourceEntityType != "BusinessCapability" || String.IsNullOrWhiteSpace(composition.SourceCompositionTemplate?.Id))
                 return InvokeResult.FromError("Select a capability composition with a source template.");
             var source = await GetSourceAsync("BusinessCapability", composition.SourceEntity?.Id, org, user, cancellationToken);
             if (source == null)
                 return InvokeResult.FromError("The source Business Capability could not be found.");
-            var template = await _templateManager.GetVideoCompositionTemplateAsync(composition.SourceCompositionTemplate.Id, org, user);
+            var template = await _templateManager.GetVideoCompositionTemplateAsync(selectedTemplateId ?? composition.SourceCompositionTemplate.Id, org, user);
             var scenes = await ResolveCapabilityScenesAsync(template, org, user);
             if (!scenes.Successful)
                 return InvokeResult.FromError(scenes.Errors.FirstOrDefault()?.Message ?? "Unable to resolve the capability template.");
@@ -915,7 +918,16 @@ namespace LagoVista.MediaServices.Managers
             return null;
         }
 
-        public async Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default, string deliverableId = null)
+        public Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, EntityHeader org, EntityHeader user, CancellationToken cancellationToken = default, string deliverableId = null) =>
+            SyncCompositionAsync(entityType, entityId, org, user, cancellationToken, deliverableId, null);
+
+        // The post-presenter queue can only refresh an existing composition. It
+        // never enters CreateCapabilityCompositionAsync (which may generate narration).
+        public Task<InvokeResult<VideoComposition>> ApplyExistingCapabilityTemplateAsync(string entityId, string deliverableId, string templateId,
+            EntityHeader org, EntityHeader user, CancellationToken ct) =>
+            SyncCompositionAsync("BusinessCapability", entityId, org, user, ct, deliverableId, templateId);
+
+        private async Task<InvokeResult<VideoComposition>> SyncCompositionAsync(string entityType, string entityId, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, string deliverableId, string selectedTemplateId)
         {
             var source = await GetSourceAsync(entityType, entityId, org, user, cancellationToken).ConfigureAwait(false);
             if (source == null)
@@ -936,7 +948,13 @@ namespace LagoVista.MediaServices.Managers
                 var capability = await _compositionManager.GetVideoCompositionAsync(binding.Id, org, user);
                 if (capability == null)
                     return InvokeResult<VideoComposition>.FromError("The bound capability composition could not be found.");
-                var refreshed = await RefreshCapabilityTemplateAsync(capability, org, user, cancellationToken);
+                if (selectedTemplateId != null && (capability.SourceEntity?.Id != entityId ||
+                    capability.SourceDeliverableId != deliverableId || !EntityVideoPlan.PreparedCapability(capability)))
+                    return InvokeResult<VideoComposition>.FromError("The capability composition does not match a prepared deliverable.");
+                if (selectedTemplateId != null && (capability.Status?.Value is VideoCompositionStatus.Preparing or VideoCompositionStatus.Queued or
+                    VideoCompositionStatus.Assembling or VideoCompositionStatus.Uploading or VideoCompositionStatus.ProcessingAtVimeo))
+                    return InvokeResult<VideoComposition>.FromError("Wait for the current assembly or publication to finish.");
+                var refreshed = await RefreshCapabilityTemplateAsync(capability, org, user, cancellationToken, selectedTemplateId);
                 if (!refreshed.Successful) return refreshed.ToInvokeResult<VideoComposition>();
                 capability.LastUpdatedBy = user;
                 capability.LastUpdatedDate = UtcTimestamp.Now;

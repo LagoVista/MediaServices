@@ -23,6 +23,8 @@ namespace LagoVista.MediaServices.Models
         public int? ExpectedPortraitTemplateVersion { get; set; }
         public bool ConfirmLandscapeReview { get; set; }
         public bool ConfirmPortraitReview { get; set; }
+        public string ExpectedLandscapeDeliverableId { get; set; }
+        public string ExpectedPortraitDeliverableId { get; set; }
     }
 
     public sealed class EntityVideoRun
@@ -108,6 +110,8 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class EntityVideoBatch
     {
+        // Existing manifests without this field are Trexel batches.
+        public string EntityType { get; set; } = "VirtualTeamMember";
         public string BatchId { get; set; }
         public DateTimeOffset CreatedUtc { get; set; }
         public List<EntityVideoBatchItem> Items { get; set; } = new List<EntityVideoBatchItem>();

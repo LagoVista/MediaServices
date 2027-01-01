@@ -7,6 +7,48 @@ namespace LagoVista.MediaServices.MediaTests
     public class EntityVideoPlanTests
     {
         [TestMethod]
+        public void CapabilityUsesLatestOrientationSpecificDeliverableAndRequiresNarration()
+        {
+            var info = new EntityVideoCompositionInfo();
+            info.Deliverables.Add(new EntityVideoCompositionDeliverable { Id = "old-landscape", Key = "capability-landscape-old" });
+            info.Deliverables.Add(new EntityVideoCompositionDeliverable { Id = "portrait", Key = "capability-portrait-one" });
+            info.Deliverables.Add(new EntityVideoCompositionDeliverable { Id = "new-landscape", Key = "capability-landscape-new" });
+            Assert.AreEqual("new-landscape", EntityVideoPlan.CapabilityDeliverable(info, false).Id);
+            Assert.AreEqual("portrait", EntityVideoPlan.CapabilityDeliverable(info, true).Id);
+            var c = new VideoComposition { SourceEntityType = "BusinessCapability" };
+            c.Blocks.Add(new VideoCompositionBlock { Role = VideoCompositionBlockRole.Content, Type = VideoCompositionBlockType.Video,
+                MediaResource = LagoVista.Core.Models.EntityHeader.Create("presenter", "Presenter") });
+            Assert.IsFalse(EntityVideoPlan.PreparedCapability(c));
+            var slide = new VideoCompositionBlock { Key = "capability-slide-1", Role = VideoCompositionBlockRole.Content, Type = VideoCompositionBlockType.ImageAudio };
+            c.Blocks.Add(slide);
+            Assert.IsFalse(EntityVideoPlan.PreparedCapability(c));
+            slide.AudioMediaResource = LagoVista.Core.Models.EntityHeader.Create("narration", "Narration");
+            Assert.IsTrue(EntityVideoPlan.PreparedCapability(c));
+            Assert.AreEqual(EntityVideoStep.ApplyTemplate,
+                EntityVideoPlan.EvaluatePostPresenter(null, c, "master", 2, EntityVideoPlan.PreparedCapability(c), false).Next);
+            slide.AudioMediaResource = null;
+            Assert.AreEqual(EntityVideoStep.NeedsPresenter,
+                EntityVideoPlan.EvaluatePostPresenter(null, c, "master", 2, EntityVideoPlan.PreparedCapability(c), false).Next);
+        }
+
+        [TestMethod]
+        public void CapabilityBatchRetainsTypeAndApprovedDeliverableOnRetry()
+        {
+            var historical = Newtonsoft.Json.JsonConvert.DeserializeObject<EntityVideoBatch>("{\"BatchId\":\"old\"}");
+            Assert.AreEqual("VirtualTeamMember", historical.EntityType);
+            var manifest = new EntityVideoBatch { EntityType = "BusinessCapability" };
+            Assert.AreEqual("BusinessCapability", Newtonsoft.Json.JsonConvert.DeserializeObject<EntityVideoBatch>(
+                Newtonsoft.Json.JsonConvert.SerializeObject(manifest)).EntityType);
+            var run = new EntityVideoRun { Stage = "Failed", BatchId = "batch", Portrait = true,
+                Action = new EntityVideoAction { EntityType = "BusinessCapability", PostPresenterOnly = true, Orientation = "portrait",
+                    ExpectedPortraitDeliverableId = "approved", ExpectedPortraitTemplateVersion = 1 } };
+            var retry = run.CreateRetry("retry");
+            Assert.AreEqual("BusinessCapability", retry.Action.EntityType);
+            Assert.AreEqual("approved", retry.Action.ExpectedPortraitDeliverableId);
+            Assert.AreEqual(1, retry.Action.ExpectedPortraitTemplateVersion);
+        }
+
+        [TestMethod]
         public void AllocatedResourceDoesNotMeanPresenterImportFinished()
         {
             Assert.IsFalse(EntityVideoPlan.PresenterReady(VideoProductionStatus.ImportingProviderVideo, "reserved"));

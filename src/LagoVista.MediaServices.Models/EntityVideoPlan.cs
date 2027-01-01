@@ -21,6 +21,20 @@ namespace LagoVista.MediaServices.Models
             (status == VideoProductionStatus.ProviderVideoReady || status == VideoProductionStatus.Completed) &&
             !String.IsNullOrWhiteSpace(mediaId);
 
+        public static EntityVideoCompositionDeliverable CapabilityDeliverable(EntityVideoCompositionInfo info, bool portrait) =>
+            info?.Deliverables?.LastOrDefault(d => d.Key?.StartsWith(
+                "capability-" + (portrait ? "portrait" : "landscape") + "-", StringComparison.OrdinalIgnoreCase) == true);
+
+        public static bool PreparedCapability(VideoComposition composition) =>
+            composition?.SourceEntityType == "BusinessCapability" &&
+            composition.Blocks?.Count(b => b.Role == VideoCompositionBlockRole.Content &&
+                b.Type == VideoCompositionBlockType.Video && !String.IsNullOrWhiteSpace(b.MediaResource?.Id)) == 1 &&
+            composition.Blocks.Any(b => b.Type == VideoCompositionBlockType.ImageAudio &&
+                b.Key?.StartsWith("capability-slide-", StringComparison.Ordinal) == true) &&
+            composition.Blocks.Where(b => b.Type == VideoCompositionBlockType.ImageAudio &&
+                b.Key?.StartsWith("capability-slide-", StringComparison.Ordinal) == true)
+                .All(b => !String.IsNullOrWhiteSpace(b.AudioMediaResource?.Id));
+
         public bool Complete { get; private set; }
         public bool Current { get; private set; }
         public EntityVideoStep Next { get; private set; }
