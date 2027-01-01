@@ -50,6 +50,11 @@ namespace LagoVista.MediaServices.Rest.Controllers
         }
 
         [Authorize]
+        [HttpPost("/api/media/entityvideobatch")]
+        public Task<InvokeResult<EntityVideoBatch>> StartBatchAsync([FromBody] EntityVideoBatchRequest request, [FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
+            => runs.StartBatchAsync(request, OrgEntityHeader, UserEntityHeader, ct);
+
+        [Authorize]
         [HttpGet("/api/media/entityvideoruns")]
         public async Task<ListResponse<EntityVideoRun>> GetVideoRunsAsync([FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
             => ListResponse<EntityVideoRun>.Create(GetListRequestFromHeader(), await runs.ListAsync(OrgEntityHeader, ct));

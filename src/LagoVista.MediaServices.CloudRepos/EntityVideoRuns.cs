@@ -58,7 +58,7 @@ namespace LagoVista.MediaServices.CloudRepos
             var result = new List<EntityVideoRun>();
             await table.CreateIfNotExistsAsync(ct);
             await foreach (var row in table.QueryAsync<TableEntity>(r => r.PartitionKey == org.Id, cancellationToken: ct))
-                result.Add(Read(row));
+                if (!row.RowKey.StartsWith("batch-", StringComparison.Ordinal)) result.Add(Read(row));
             return result;
         }
 
@@ -109,6 +109,81 @@ namespace LagoVista.MediaServices.CloudRepos
             }
             EntityVideoWake.Notify();
             return InvokeResult<EntityVideoRun>.Create(run);
+        }
+
+        // The manifest and every selected entity run are inserted in the same table
+        // transaction. A browser disconnect cannot leave a partially submitted batch.
+        public async Task<InvokeResult<EntityVideoBatch>> StartBatchAsync(EntityVideoBatchRequest request, EntityHeader org, EntityHeader user, CancellationToken ct)
+        {
+            if (request == null || !Guid.TryParse(request.BatchId, out var batchGuid) ||
+                request.Actions == null || request.Actions.Count == 0 || request.Actions.Count > 99 ||
+                request.Actions.Any(a => a == null || a.EntityType != "VirtualTeamMember" ||
+                    String.IsNullOrWhiteSpace(a.EntityId) || a.Orientation is not ("landscape" or "portrait" or "both")) ||
+                request.Actions.Select(a => a.EntityId.ToUpperInvariant()).Distinct().Count() != request.Actions.Count)
+                return InvokeResult<EntityVideoBatch>.FromError("Select 1–99 distinct active Trexels with a valid orientation.");
+
+            await table.CreateIfNotExistsAsync(ct);
+            var batchId = batchGuid.ToString("N");
+            var batchKey = "batch-" + batchId;
+            var saved = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, batchKey, cancellationToken: ct);
+            if (saved.HasValue)
+                return InvokeResult<EntityVideoBatch>.Create(JsonConvert.DeserializeObject<EntityVideoBatch>(saved.Value.GetString("Data")));
+            var batch = new EntityVideoBatch { BatchId = batchId, CreatedUtc = DateTimeOffset.UtcNow };
+            var changes = new List<TableTransactionAction>();
+            var manager = Get<IEntityVideoCompositionManager>();
+            var policy = await Get<IEntityVideoTemplatePolicy>().GetAsync(org, user);
+            foreach (var action in request.Actions)
+            {
+                var source = await manager.GetSourceAsync(action.EntityType, action.EntityId, org, user, ct);
+                if (source == null || source.Entity.IsDraft || source.Entity.IsDeleted == true)
+                    return InvokeResult<EntityVideoBatch>.FromError("A selected Trexel is no longer active. Refresh the inventory.");
+                await Get<Managers.EntityVideoCompositionManager>().AuthorizeProductionAsync(source, org, user);
+                var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
+                foreach (var portrait in new[] { false, true }.Where(p => action.Orientation == "both" || action.Orientation == (p ? "portrait" : "landscape")))
+                {
+                    var targetId = policy.Resolve(action.EntityType, portrait, info);
+                    if (String.IsNullOrWhiteSpace(targetId))
+                        return InvokeResult<EntityVideoBatch>.FromError("Configure the target template for " + source.Entity.Name);
+                    var master = await Get<IVideoCompositionTemplateManager>().GetVideoCompositionTemplateAsync(targetId, org, user);
+                    var expectedId = portrait ? action.ExpectedPortraitTemplateId : action.ExpectedLandscapeTemplateId;
+                    var expectedVersion = portrait ? action.ExpectedPortraitTemplateVersion : action.ExpectedLandscapeTemplateVersion;
+                    if (!EntityVideoTemplateDefaults.IsValidSelection(master, portrait) ||
+                        master.Id != expectedId || master.Version != expectedVersion)
+                        return InvokeResult<EntityVideoBatch>.FromError("Template changed for " + source.Entity.Name + ". Refresh and review the batch.");
+                }
+                action.PostPresenterOnly = true;
+                action.TemplatesOnly = false;
+                action.EntityId = action.TrexelId = source.Entity.Id;
+                var key = action.EntityType + "-" + action.EntityId;
+                var prior = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, key, cancellationToken: ct);
+                if (prior.HasValue && Read(prior.Value).Pending)
+                    return InvokeResult<EntityVideoBatch>.FromError("Production already pending for " + source.Entity.Name + ". Refresh the inventory.");
+                var row = prior.HasValue ? prior.Value : new TableEntity(org.Id, key);
+                var run = new EntityVideoRun { Action = action, BatchId = batchId, RunId = Guid.NewGuid().ToId(),
+                    Stage = "Queued", Portrait = action.Orientation == "portrait" };
+                row["Data"] = JsonConvert.SerializeObject(run);
+                row["Org"] = JsonConvert.SerializeObject(org);
+                row["User"] = JsonConvert.SerializeObject(user);
+                row["Pending"] = true;
+                row["JournalSequence"] = 0L;
+                row["JournalState"] = "";
+                row["JournalEntity"] = source.Entity.Name ?? action.EntityType;
+                row["Until"] = DateTimeOffset.UnixEpoch;
+                changes.Add(new TableTransactionAction(prior.HasValue ? TableTransactionActionType.UpdateReplace : TableTransactionActionType.Add, row, prior.HasValue ? row.ETag : default));
+                batch.Items.Add(new EntityVideoBatchItem { EntityId = action.EntityId, RunId = run.RunId, Orientation = action.Orientation });
+            }
+            var manifest = new TableEntity(org.Id, batchKey) { ["Data"] = JsonConvert.SerializeObject(batch), ["Pending"] = false };
+            changes.Add(new TableTransactionAction(TableTransactionActionType.Add, manifest));
+            try { await table.SubmitTransactionAsync(changes, ct); }
+            catch (RequestFailedException ex) when (ex.Status == 409 || ex.Status == 412)
+            {
+                saved = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, batchKey, cancellationToken: ct);
+                if (saved.HasValue)
+                    return InvokeResult<EntityVideoBatch>.Create(JsonConvert.DeserializeObject<EntityVideoBatch>(saved.Value.GetString("Data")));
+                return InvokeResult<EntityVideoBatch>.FromError("Production changed while submitting. Refresh and review the batch.");
+            }
+            EntityVideoWake.Notify();
+            return InvokeResult<EntityVideoBatch>.Create(batch);
         }
 
         internal async Task DrainAsync(CancellationToken ct)
@@ -195,6 +270,9 @@ namespace LagoVista.MediaServices.CloudRepos
             var master = await Get<IVideoCompositionTemplateManager>().GetVideoCompositionTemplateAsync(targetId, org, user);
             if (!EntityVideoTemplateDefaults.IsValidSelection(master, run.Portrait))
                 throw new InvalidOperationException("The selected target template is inactive or has the wrong orientation.");
+            if (run.BatchId != null && (master.Id != (run.Portrait ? a.ExpectedPortraitTemplateId : a.ExpectedLandscapeTemplateId) ||
+                master.Version != (run.Portrait ? a.ExpectedPortraitTemplateVersion : a.ExpectedLandscapeTemplateVersion)))
+                throw new InvalidOperationException("The approved batch template changed. Review and submit the updated target.");
             var binding = run.Portrait ? info.Deliverables?.LastOrDefault(d => d.Key == "portrait") : null;
             run.CompositionId ??= (run.Portrait ? binding?.Composition : info.Composition)?.Id;
             var c = run.CompositionId == null ? null : await Get<IVideoCompositionManager>().GetVideoCompositionAsync(run.CompositionId, org, user);
@@ -249,7 +327,9 @@ namespace LagoVista.MediaServices.CloudRepos
                 else run.Stage = "Completed";
                 return;
             }
-            if (EntityVideoPlan.RequiresReview(c, master.Id) && !a.ConfirmTemplateReview)
+            var confirmedReview = run.BatchId == null ? a.ConfirmTemplateReview :
+                run.Portrait ? a.ConfirmPortraitReview : a.ConfirmLandscapeReview;
+            if (EntityVideoPlan.RequiresReview(c, master.Id) && !confirmedReview)
                 throw new InvalidOperationException("Review the template migration or unknown publication provenance before replacing the video.");
             if (run.Stage == "Waiting for publication")
                 throw new InvalidOperationException("Publication completed without matching template provenance.");
@@ -283,8 +363,14 @@ namespace LagoVista.MediaServices.CloudRepos
                 run.AttemptId = c.AssemblyState?.AttemptId;
                 await checkpoint();
                 var processor = Get<IVideoAssemblyRequestManager>();
-                var job = Require(assemble ? await processor.PrepareAssemblyRequestAsync(c.Id, 3, org, user, ct)
-                    : await processor.PrepareVimeoPublishRequestAsync(c.Id, org, user, ct));
+                var result = assemble ? await processor.PrepareAssemblyRequestAsync(c.Id, 3, org, user, ct)
+                    : await processor.PrepareVimeoPublishRequestAsync(c.Id, org, user, ct);
+                if (assemble && !result.Successful && result.Errors.Any(e => e.Message == EntityVideoPlan.AssemblyCapacityWaitMessage))
+                {
+                    run.Stage = "Waiting for assembly capacity";
+                    return;
+                }
+                var job = Require(result);
                 run.AttemptId = job.Composition.AssemblyState.AttemptId;
                 run.Stage = assemble ? "Waiting for assembly" : "Waiting for publication";
                 return;
@@ -444,8 +530,14 @@ namespace LagoVista.MediaServices.CloudRepos
                 run.AttemptId = c.AssemblyState?.AttemptId;
                 await checkpoint();
                 var processor = Get<IVideoAssemblyRequestManager>();
-                var job = Require(assemble ? await processor.PrepareAssemblyRequestAsync(c.Id, 3, org, user, ct)
-                    : await processor.PrepareVimeoPublishRequestAsync(c.Id, org, user, ct));
+                var result = assemble ? await processor.PrepareAssemblyRequestAsync(c.Id, 3, org, user, ct)
+                    : await processor.PrepareVimeoPublishRequestAsync(c.Id, org, user, ct);
+                if (assemble && !result.Successful && result.Errors.Any(e => e.Message == EntityVideoPlan.AssemblyCapacityWaitMessage))
+                {
+                    run.Stage = "Waiting for assembly capacity";
+                    return;
+                }
+                var job = Require(result);
                 run.AttemptId = job.Composition.AssemblyState.AttemptId;
                 run.Stage = "Waiting for processor";
                 return;

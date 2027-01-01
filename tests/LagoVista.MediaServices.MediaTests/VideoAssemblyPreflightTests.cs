@@ -624,6 +624,8 @@ namespace LagoVista.MediaServices.MediaTests
             public Fixture(VideoComposition composition)
             {
                 Repo.Setup(repo => repo.GetVideoCompositionAsync(composition.Id)).ReturnsAsync(composition);
+                Repo.Setup(repo => repo.CountActiveAssembliesAsync()).ReturnsAsync(0);
+                Launcher.Setup(x => x.CountActiveAssemblyJobsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0);
                 var media = new MediaResource
                 {
                     Id = MediaId,
@@ -661,9 +663,23 @@ namespace LagoVista.MediaServices.MediaTests
                 Storage.VerifyNoOtherCalls();
                 Requests.VerifyNoOtherCalls();
                 Callbacks.VerifyNoOtherCalls();
+                Launcher.Verify(x => x.CountActiveAssemblyJobsAsync(It.IsAny<CancellationToken>()), Times.AtMostOnce());
                 Launcher.VerifyNoOtherCalls();
                 Media.Verify(manager => manager.GetMediaResourceRecordAsync("EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE", It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()), Times.Never);
             }
+        }
+
+        [TestMethod]
+        public async Task ThirdAssemblyWaitsWithoutCreatingOutputOrLaunchingWorker()
+        {
+            var composition = Composition(VideoProductionAspectRatio.Landscape16x9);
+            var fixture = new Fixture(composition);
+            fixture.Repo.Setup(repo => repo.CountActiveAssembliesAsync()).ReturnsAsync(2);
+            fixture.Launcher.Setup(x => x.CountActiveAssemblyJobsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(2);
+            var result = await fixture.Manager.PrepareAssemblyRequestAsync(composition.Id, 3, Org, User);
+            Assert.IsFalse(result.Successful);
+            Assert.AreEqual(EntityVideoPlan.AssemblyCapacityWaitMessage, result.Errors[0].Message);
+            fixture.VerifyNoWrites();
         }
 
         [DataTestMethod]

@@ -7,6 +7,8 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class EntityVideoPlan
     {
+        public const int MaximumConcurrentAssemblies = 2;
+        public const string AssemblyCapacityWaitMessage = "Waiting for assembly capacity (maximum two assemblies).";
         public static bool ProcessorCompletionRecorded(VideoComposition composition) =>
             composition?.AssemblyState?.Stage == VideoCompositionAssemblyStage.Completed &&
             composition.Status?.Value == VideoCompositionStatus.Completed;

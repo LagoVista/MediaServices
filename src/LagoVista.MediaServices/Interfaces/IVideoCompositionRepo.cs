@@ -11,6 +11,7 @@ namespace LagoVista.MediaServices.Interfaces
         Task UpdateVideoCompositionAsync(VideoComposition composition);
         Task DeleteVideoCompositionAsync(string id);
         Task<VideoComposition> GetVideoCompositionAsync(string id);
+        Task<int> CountActiveAssembliesAsync();
         Task<ListResponse<VideoCompositionSummary>> GetVideoCompositionSummariesForOrgAsync(string orgId, ListRequest listRequest);
         Task<IEnumerable<VideoComposition>> GetFullVideoCompositionsForOrgAsync(string orgId);
         Task<IEnumerable<VideoComposition>> GetVideoCompositionsUsingMediaResourceAsync(string mediaResourceId, string orgId);

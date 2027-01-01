@@ -38,6 +38,18 @@ namespace LagoVista.MediaServices.CloudRepos
             return GetDocumentAsync(id);
         }
 
+        // Shared processor capacity is environment-wide, not tenant- or batch-specific.
+        // Vimeo publication has its own status and never consumes an assembly slot.
+        public async Task<int> CountActiveAssembliesAsync()
+        {
+            var active = await QueryAsync(c => c.Status != null &&
+                (c.Status.Id == VideoComposition.Status_Preparing ||
+                 c.Status.Id == VideoComposition.Status_Queued ||
+                 c.Status.Id == VideoComposition.Status_Assembling ||
+                 c.Status.Id == VideoComposition.Status_Uploading));
+            return active.Count();
+        }
+
         public Task<ListResponse<VideoCompositionSummary>> GetVideoCompositionSummariesForOrgAsync(string orgId, ListRequest listRequest)
         {
             return QuerySummaryAsync<VideoCompositionSummary, VideoComposition>(qry => qry.IsPublic || qry.OwnerOrganization.Id == orgId, qry => qry.Name, listRequest);

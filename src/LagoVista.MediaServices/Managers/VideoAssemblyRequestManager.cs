@@ -87,7 +87,27 @@ namespace LagoVista.MediaServices.Managers
 
             try
             {
-                return await PrepareAssemblyRequestCoreAsync(compositionId, thumbnailTimeSeconds, org, user, cancellationToken);
+                // Serialize admission across hosts and organizations. The persisted composition
+                // status reserves capacity before launch and survives a host restart.
+                var admissionKey = $"media-services:assembly-admission:{_appConfig.Environment}".ToLowerInvariant();
+                var admissionToken = Guid.NewGuid().ToString("N");
+                if (!await _cacheProvider.AttemptAcquireLockAsync(admissionKey, admissionToken, TimeSpan.FromMinutes(10)))
+                    return InvokeResult<VideoAssemblyPreparationResult>.FromError(EntityVideoPlan.AssemblyCapacityWaitMessage);
+                try
+                {
+                    // Kubernetes is authoritative for real processor occupancy; historical
+                    // abandoned composition statuses must not permanently consume slots.
+                    var active = _appConfig.Environment == Environments.LocalDevelopment || _appConfig.Environment == Environments.Local
+                        ? await _videoCompositionRepo.CountActiveAssembliesAsync()
+                        : await _videoProcessorLauncher.CountActiveAssemblyJobsAsync(cancellationToken);
+                    if (active >= EntityVideoPlan.MaximumConcurrentAssemblies)
+                        return InvokeResult<VideoAssemblyPreparationResult>.FromError(EntityVideoPlan.AssemblyCapacityWaitMessage);
+                    return await PrepareAssemblyRequestCoreAsync(compositionId, thumbnailTimeSeconds, org, user, cancellationToken);
+                }
+                finally
+                {
+                    await _cacheProvider.ReleaseLockAsync(admissionKey, admissionToken);
+                }
             }
             finally
             {
@@ -858,6 +878,7 @@ namespace LagoVista.MediaServices.Managers
                 {
                     EngineeringOperationId = operationId,
                     JobType = request.JobType,
+                    IsPublication = true,
                     ProductionId = composition.Id,
                     RequestId = requestId,
                     AttemptId = attemptId,

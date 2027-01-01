@@ -7,6 +7,7 @@ namespace LagoVista.MediaServices.Interfaces
 {
     public interface IVideoProcessorLauncher
     {
+        Task<int> CountActiveAssemblyJobsAsync(CancellationToken cancellationToken = default);
         Task<InvokeResult<VideoProcessorLaunchResult>> LaunchAsync(VideoProcessorLaunchRequest request, CancellationToken cancellationToken = default);
     }
 
@@ -14,6 +15,7 @@ namespace LagoVista.MediaServices.Interfaces
     {
         public string EngineeringOperationId { get; set; }
         public VideoProcessorJobType JobType { get; set; }
+        public bool IsPublication { get; set; }
         public string ProductionId { get; set; }
         public string RequestId { get; set; }
         public string AttemptId { get; set; }

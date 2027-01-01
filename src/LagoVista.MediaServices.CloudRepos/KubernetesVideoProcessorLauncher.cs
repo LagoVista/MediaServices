@@ -5,6 +5,7 @@ using LagoVista.Core.Validation;
 using LagoVista.MediaServices.Interfaces;
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading;
@@ -23,6 +24,16 @@ namespace LagoVista.MediaServices.Services
             _options = options ?? throw new ArgumentNullException(nameof(options));
         }
 
+
+        public async Task<int> CountActiveAssemblyJobsAsync(CancellationToken cancellationToken = default)
+        {
+            // Pending jobs consume a slot too. Legacy jobs without an operation label
+            // are conservatively counted until Kubernetes reports terminal status.
+            var jobs = await _kubernetesClient.BatchV1.ListNamespacedJobAsync(_options.Namespace,
+                labelSelector: "lago.job-type=videoassembly,lago.assembly-operation!=publish", cancellationToken: cancellationToken);
+            return jobs.Items.Count(job => job.Status?.Conditions?.Any(c =>
+                c.Status == "True" && (c.Type == "Complete" || c.Type == "Failed")) != true);
+        }
 
         public async Task<InvokeResult<VideoProcessorLaunchResult>> LaunchAsync(VideoProcessorLaunchRequest request, CancellationToken cancellationToken = default)
         {
@@ -60,6 +71,8 @@ namespace LagoVista.MediaServices.Services
                 }
 
                 launchStage = $"create Kubernetes Job '{_options.Namespace}/{jobName}' using image '{workerImageResult.Result}'";
+                if (request.IsPublication)
+                    job.Metadata.Labels["lago.assembly-operation"] = "publish";
                 var createdJob = await _kubernetesClient.BatchV1.CreateNamespacedJobAsync(job, _options.Namespace, cancellationToken: cancellationToken);
                 var createdJobName = createdJob?.Metadata?.Name;
 
