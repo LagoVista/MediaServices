@@ -292,7 +292,7 @@ namespace LagoVista.MediaServices.MediaTests
         [TestMethod]
         public void CapabilityMediaReadyDoesNotRequireCompositionButRequiresNarration()
         {
-            var binding = new EntityVideoCompositionDeliverable { VideoProduction = new EntityHeader { Id = "presenter" } };
+            var binding = new EntityVideoCompositionDeliverable { VideoProduction = new LagoVista.Core.Models.EntityHeader { Id = "presenter" } };
             Assert.IsFalse(EntityVideoPlan.CapabilityMediaReady(binding));
             binding.NarrationState = "Running";
             Assert.IsFalse(EntityVideoPlan.CapabilityMediaReady(binding));
@@ -303,7 +303,7 @@ namespace LagoVista.MediaServices.MediaTests
                 EntityVideoPlan.EvaluatePostPresenter(null, null, "template", 1, true, false).Next);
             binding.VideoProduction = null;
             Assert.IsFalse(EntityVideoPlan.CapabilityMediaReady(binding));
-            binding.Composition = new EntityHeader { Id = "existing-composition" };
+            binding.Composition = new LagoVista.Core.Models.EntityHeader { Id = "existing-composition" };
             Assert.IsTrue(EntityVideoPlan.CapabilityMediaReady(binding));
         }
 
