@@ -464,32 +464,39 @@ namespace LagoVista.MediaServices.Managers
         public async Task<InvokeResult<VideoComposition>> PrepareCapabilityMediaAsync(CreateEntityVideoCompositionRequest request, string run,
             EntityHeader org, EntityHeader user, Func<Task> checkpoint, CancellationToken ct)
         {
-            var source = await GetSourceAsync(request.EntityType, request.EntityId, org, user, ct);
-            var item = source?.Source.VideoCompositionInfo?.Deliverables?.FirstOrDefault(d => d.Id == request.DeliverableId);
-            if (item?.VideoProduction == null || item.Composition != null)
-                return InvokeResult<VideoComposition>.FromError("Select a prepared presenter without a composition.");
-            await AuthorizeProductionAsync(source, org, user);
-            if (item.NarrationRunId != run && item.NarrationState == "Running" &&
-                DateTimeOffset.TryParse(item.NarrationUpdatedUtc, out var updated) && updated > DateTimeOffset.UtcNow.AddMinutes(-10))
+            var key = $"{org.Id}/{request.EntityId}/{request.DeliverableId}";
+            if (!ActiveNarrations.TryAdd(key, run))
                 return InvokeResult<VideoComposition>.FromError("Narration already running. Refresh status.");
-            item.NarrationRunId = run;
-            item.NarrationState = "Running";
-            item.NarrationUpdatedUtc = DateTimeOffset.UtcNow.ToString("O");
-            item.NarrationError = null;
-            var patch = await PatchVideoCompositionInfoInternalAsync(request.EntityType, source.Entity, source.Source.VideoCompositionInfo, org, user, ct);
-            if (!patch.Successful) return patch.ToInvokeResult<VideoComposition>();
             try
             {
-                var result = await GenerateCapabilityAsync(request, org, user, ct, run, prepareOnly: true, checkpoint: checkpoint);
-                if (!result.Successful)
-                    await RecordNarrationAsync(request, org, user, run, null, result.Errors.FirstOrDefault()?.Message ?? "Narration failed.");
-                return result;
+                var source = await GetSourceAsync(request.EntityType, request.EntityId, org, user, ct);
+                var item = source?.Source.VideoCompositionInfo?.Deliverables?.FirstOrDefault(d => d.Id == request.DeliverableId);
+                if (item?.VideoProduction == null || item.Composition != null)
+                    return InvokeResult<VideoComposition>.FromError("Select a prepared presenter without a composition.");
+                await AuthorizeProductionAsync(source, org, user);
+                if (item.NarrationRunId != run && item.NarrationState == "Running" &&
+                    DateTimeOffset.TryParse(item.NarrationUpdatedUtc, out var updated) && updated > DateTimeOffset.UtcNow.AddMinutes(-10))
+                    return InvokeResult<VideoComposition>.FromError("Narration already running. Refresh status.");
+                item.NarrationRunId = run;
+                item.NarrationState = "Running";
+                item.NarrationUpdatedUtc = DateTimeOffset.UtcNow.ToString("O");
+                item.NarrationError = null;
+                var patch = await PatchVideoCompositionInfoInternalAsync(request.EntityType, source.Entity, source.Source.VideoCompositionInfo, org, user, ct);
+                if (!patch.Successful) return patch.ToInvokeResult<VideoComposition>();
+                try
+                {
+                    var result = await GenerateCapabilityAsync(request, org, user, ct, run, prepareOnly: true, checkpoint: checkpoint);
+                    if (!result.Successful)
+                        await RecordNarrationAsync(request, org, user, run, null, result.Errors.FirstOrDefault()?.Message ?? "Narration failed.");
+                    return result;
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    await RecordNarrationAsync(request, org, user, run, null, "Narration interrupted. Review the saved production records.");
+                    throw;
+                }
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
-            {
-                await RecordNarrationAsync(request, org, user, run, null, "Narration interrupted. Review the saved production records.");
-                throw;
-            }
+            finally { ActiveNarrations.TryRemove(key, out _); }
         }
 
         public Task<InvokeResult<VideoComposition>> CreateCapabilityFromPreparedMediaAsync(CreateEntityVideoCompositionRequest request,

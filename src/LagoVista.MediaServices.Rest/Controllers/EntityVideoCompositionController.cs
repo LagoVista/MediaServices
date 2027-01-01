@@ -45,6 +45,7 @@ namespace LagoVista.MediaServices.Rest.Controllers
         public Task<InvokeResult<EntityVideoRun>> CompleteVideoAsync([FromBody] EntityVideoAction action, [FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
         {
             action.PostPresenterOnly = true;
+            action.PrepareMediaOnly = false;
             action.TemplatesOnly = false;
             return runs.StartAsync(action, OrgEntityHeader, UserEntityHeader, ct);
         }

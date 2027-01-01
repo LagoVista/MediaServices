@@ -708,7 +708,7 @@ namespace LagoVista.MediaServices.CloudRepos
                 if (String.IsNullOrWhiteSpace(avatarId))
                     throw new InvalidOperationException("The associated Trexel has no presenter avatar.");
                 var avatar = await Get<IVideoAvatarManager>().GetVideoAvatarAsync(avatarId, org, user);
-                var look = VideoAvatarLookSelection.Resolve(avatar, trexel.Source.VideoCompositionInfo?.VideoAvatarLookId);
+                var look = EntityVideoPlan.ResolveLook(avatar, trexel.Source.VideoCompositionInfo?.VideoAvatarLookId);
                 if (avatar?.Status?.Value != VideoAvatarStatus.Ready || look?.Status?.Value != VideoAvatarStatus.Ready ||
                     String.IsNullOrWhiteSpace(avatar.GetDefaultVoice()?.VoiceId))
                     throw new InvalidOperationException("The associated Trexel needs a ready avatar, look and voice.");
