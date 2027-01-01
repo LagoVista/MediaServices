@@ -44,14 +44,14 @@ namespace LagoVista.MediaServices.Models
     public sealed class EntityVideoBatchRequest
     {
         public string BatchId { get; set; }
-        public List<EntityVideoAction> Actions { get; set; } = new();
+        public List<EntityVideoAction> Actions { get; set; } = new List<EntityVideoAction>();
     }
 
     public sealed class EntityVideoBatch
     {
         public string BatchId { get; set; }
         public DateTimeOffset CreatedUtc { get; set; }
-        public List<EntityVideoBatchItem> Items { get; set; } = new();
+        public List<EntityVideoBatchItem> Items { get; set; } = new List<EntityVideoBatchItem>();
     }
 
     public sealed class EntityVideoBatchItem
