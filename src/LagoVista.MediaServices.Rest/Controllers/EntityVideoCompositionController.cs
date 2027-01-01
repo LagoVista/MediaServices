@@ -39,6 +39,16 @@ namespace LagoVista.MediaServices.Rest.Controllers
         public Task<InvokeResult<EntityVideoRun>> StartVideoRunAsync([FromBody] EntityVideoAction action, [FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
             => runs.StartAsync(action, OrgEntityHeader, UserEntityHeader, ct);
 
+        // Separate route: an older host must reject post-presenter completion, not fall back to paid generation.
+        [Authorize]
+        [HttpPost("/api/media/entityvideocompletion")]
+        public Task<InvokeResult<EntityVideoRun>> CompleteVideoAsync([FromBody] EntityVideoAction action, [FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
+        {
+            action.PostPresenterOnly = true;
+            action.TemplatesOnly = false;
+            return runs.StartAsync(action, OrgEntityHeader, UserEntityHeader, ct);
+        }
+
         [Authorize]
         [HttpGet("/api/media/entityvideoruns")]
         public async Task<ListResponse<EntityVideoRun>> GetVideoRunsAsync([FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
