@@ -55,6 +55,21 @@ namespace LagoVista.MediaServices.Rest.Controllers
             => runs.StartBatchAsync(request, OrgEntityHeader, UserEntityHeader, ct);
 
         [Authorize]
+        [HttpGet("/api/media/entityvideobatches")]
+        public async Task<ListResponse<EntityVideoBatch>> GetBatchesAsync([FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
+            => ListResponse<EntityVideoBatch>.Create(GetListRequestFromHeader(), await runs.ListBatchesAsync(OrgEntityHeader, ct));
+
+        [Authorize]
+        [HttpGet("/api/media/entityvideobatch/{batchId}")]
+        public Task<InvokeResult<EntityVideoBatch>> GetBatchAsync(string batchId, [FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
+            => runs.GetBatchAsync(batchId, OrgEntityHeader, ct);
+
+        [Authorize]
+        [HttpPost("/api/media/entityvideobatch/{batchId}/retry/{runId}")]
+        public Task<InvokeResult<EntityVideoRun>> RetryBatchItemAsync(string batchId, string runId, [FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
+            => runs.RetryBatchItemAsync(batchId, runId, OrgEntityHeader, UserEntityHeader, ct);
+
+        [Authorize]
         [HttpGet("/api/media/entityvideoruns")]
         public async Task<ListResponse<EntityVideoRun>> GetVideoRunsAsync([FromServices] IEntityVideoRuns runs, CancellationToken ct = default)
             => ListResponse<EntityVideoRun>.Create(GetListRequestFromHeader(), await runs.ListAsync(OrgEntityHeader, ct));

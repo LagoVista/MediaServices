@@ -58,8 +58,113 @@ namespace LagoVista.MediaServices.CloudRepos
             var result = new List<EntityVideoRun>();
             await table.CreateIfNotExistsAsync(ct);
             await foreach (var row in table.QueryAsync<TableEntity>(r => r.PartitionKey == org.Id, cancellationToken: ct))
-                if (!row.RowKey.StartsWith("batch-", StringComparison.Ordinal)) result.Add(Read(row));
+                if (!row.RowKey.StartsWith("batch-", StringComparison.Ordinal) && !row.RowKey.StartsWith("history-", StringComparison.Ordinal)) result.Add(Read(row));
             return result;
+        }
+
+        private static TableEntity HistoryRow(string orgId, EntityVideoRun run) =>
+            new TableEntity(orgId, "history-" + run.RunId) { ["Data"] = JsonConvert.SerializeObject(run), ["Pending"] = false };
+
+        // Older terminal runs did not have a snapshot. Preserve them before replacing
+        // the entity's current row, without consuming space in the batch transaction.
+        private async Task PreservePriorAsync(TableEntity row, CancellationToken ct)
+        {
+            var run = Read(row);
+            if (run.Pending || String.IsNullOrWhiteSpace(run.BatchId)) return;
+            try { await table.AddEntityAsync(HistoryRow(row.PartitionKey, run), ct); }
+            catch (RequestFailedException ex) when (ex.Status == 409) { }
+        }
+
+        public async Task<List<EntityVideoBatch>> ListBatchesAsync(EntityHeader org, CancellationToken ct)
+        {
+            await table.CreateIfNotExistsAsync(ct);
+            var batches = new List<EntityVideoBatch>();
+            await foreach (var row in table.QueryAsync<TableEntity>(
+                TableClient.CreateQueryFilter($"PartitionKey eq {org.Id} and RowKey ge {"batch-"} and RowKey lt {"batch."}"), cancellationToken: ct))
+                batches.Add(JsonConvert.DeserializeObject<EntityVideoBatch>(row.GetString("Data")));
+            return batches.OrderByDescending(b => b.CreatedUtc).ToList();
+        }
+
+        public async Task<InvokeResult<EntityVideoBatch>> GetBatchAsync(string batchId, EntityHeader org, CancellationToken ct)
+        {
+            if (!Guid.TryParse(batchId, out var id))
+                return InvokeResult<EntityVideoBatch>.FromError("Batch not found.");
+            await table.CreateIfNotExistsAsync(ct);
+            var manifest = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, "batch-" + id.ToString("N"), cancellationToken: ct);
+            if (!manifest.HasValue) return InvokeResult<EntityVideoBatch>.FromError("Batch not found.");
+            var batch = JsonConvert.DeserializeObject<EntityVideoBatch>(manifest.Value.GetString("Data"));
+            foreach (var item in batch.Items)
+            {
+                var row = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, "VirtualTeamMember-" + item.EntityId, cancellationToken: ct);
+                var run = row.HasValue ? Read(row.Value) : null;
+                if (run?.RunId == item.RunId && run.BatchId == batch.BatchId)
+                {
+                    item.Run = run;
+                    item.CanRetry = run.CanRetry;
+                    item.Name ??= row.Value.GetString("JournalEntity");
+                }
+                else
+                {
+                    var history = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, "history-" + item.RunId, cancellationToken: ct);
+                    if (history.HasValue)
+                    {
+                        var previous = Read(history.Value);
+                        if (previous.BatchId == batch.BatchId) item.Run = previous;
+                    }
+                }
+            }
+            return InvokeResult<EntityVideoBatch>.Create(batch);
+        }
+
+        public async Task<InvokeResult<EntityVideoRun>> RetryBatchItemAsync(string batchId, string runId, EntityHeader org, EntityHeader user, CancellationToken ct)
+        {
+            if (!Guid.TryParse(batchId, out var id))
+                return InvokeResult<EntityVideoRun>.FromError("Batch not found.");
+            await table.CreateIfNotExistsAsync(ct);
+            var manifest = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, "batch-" + id.ToString("N"), cancellationToken: ct);
+            if (!manifest.HasValue) return InvokeResult<EntityVideoRun>.FromError("Batch not found.");
+            var batch = JsonConvert.DeserializeObject<EntityVideoBatch>(manifest.Value.GetString("Data"));
+            var item = batch.Items.SingleOrDefault(i => i.RunId == runId || i.PreviousRunIds?.Contains(runId) == true);
+            if (item == null) return InvokeResult<EntityVideoRun>.FromError("Batch item not found.");
+            var source = await Get<IEntityVideoCompositionManager>().GetSourceAsync("VirtualTeamMember", item.EntityId, org, user, ct);
+            if (source == null || source.Entity.IsDraft || source.Entity.IsDeleted == true)
+                return InvokeResult<EntityVideoRun>.FromError("Trexel is not active.");
+            await Get<Managers.EntityVideoCompositionManager>().AuthorizeProductionAsync(source, org, user);
+            var current = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, "VirtualTeamMember-" + item.EntityId, cancellationToken: ct);
+            if (!current.HasValue) return InvokeResult<EntityVideoRun>.FromError("Run is unavailable.");
+            var row = current.Value;
+            var prior = Read(row);
+            if (prior.RunId != item.RunId || prior.BatchId != batch.BatchId)
+                return InvokeResult<EntityVideoRun>.FromError("A newer run exists. Review current inventory.");
+            // A repeated HTTP request for the same failed run must not create another retry.
+            if (item.RunId != runId) return InvokeResult<EntityVideoRun>.Create(prior);
+            var run = prior.CreateRetry(Guid.NewGuid().ToId());
+            if (run == null) return InvokeResult<EntityVideoRun>.FromError("Only failed runs with a known submission outcome can be retried. Review the engineering execution.");
+            item.PreviousRunIds ??= new List<string>();
+            item.PreviousRunIds.Add(prior.RunId);
+            item.RunId = run.RunId;
+            item.Name ??= source.Entity.Name;
+            manifest.Value["Data"] = JsonConvert.SerializeObject(batch);
+            row["Data"] = JsonConvert.SerializeObject(run);
+            row["User"] = JsonConvert.SerializeObject(user);
+            row["Pending"] = true;
+            row["Until"] = DateTimeOffset.UnixEpoch;
+            row["JournalSequence"] = 0L;
+            row["JournalState"] = "";
+            try
+            {
+                await table.SubmitTransactionAsync(new[] {
+                    new TableTransactionAction(TableTransactionActionType.UpsertReplace, HistoryRow(org.Id, prior)),
+                    new TableTransactionAction(TableTransactionActionType.UpdateReplace, row, row.ETag),
+                    new TableTransactionAction(TableTransactionActionType.UpdateReplace, manifest.Value, manifest.Value.ETag)
+                }, ct);
+            }
+            catch (RequestFailedException ex) when (ex.Status == 409 || ex.Status == 412)
+            {
+                return InvokeResult<EntityVideoRun>.FromError("Batch changed. Refresh before retrying.");
+            }
+            EntityVideoWake.Notify();
+            return InvokeResult<EntityVideoRun>.Create(run);
         }
 
         public async Task<InvokeResult<EntityVideoRun>> StartAsync(EntityVideoAction action, EntityHeader org, EntityHeader user, CancellationToken ct)
@@ -87,6 +192,7 @@ namespace LagoVista.MediaServices.CloudRepos
             var prior = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, key, cancellationToken: ct);
             var row = prior.HasValue ? prior.Value : new TableEntity(org.Id, key);
             if (prior.HasValue && Read(row).Pending) return InvokeResult<EntityVideoRun>.Create(Read(row));
+            if (prior.HasValue) await PreservePriorAsync(row, ct);
             var run = new EntityVideoRun { Action = action, RunId = Guid.NewGuid().ToId(), Stage = "Queued", Portrait = action.PostPresenterOnly && action.Orientation == "portrait" };
             action.EntityId = source.Entity.Id;
             row["Data"] = JsonConvert.SerializeObject(run);
@@ -159,6 +265,7 @@ namespace LagoVista.MediaServices.CloudRepos
                 if (prior.HasValue && Read(prior.Value).Pending)
                     return InvokeResult<EntityVideoBatch>.FromError("Production already pending for " + source.Entity.Name + ". Refresh the inventory.");
                 var row = prior.HasValue ? prior.Value : new TableEntity(org.Id, key);
+                if (prior.HasValue) await PreservePriorAsync(row, ct);
                 var run = new EntityVideoRun { Action = action, BatchId = batchId, RunId = Guid.NewGuid().ToId(),
                     Stage = "Queued", Portrait = action.Orientation == "portrait" };
                 row["Data"] = JsonConvert.SerializeObject(run);
@@ -170,7 +277,7 @@ namespace LagoVista.MediaServices.CloudRepos
                 row["JournalEntity"] = source.Entity.Name ?? action.EntityType;
                 row["Until"] = DateTimeOffset.UnixEpoch;
                 changes.Add(new TableTransactionAction(prior.HasValue ? TableTransactionActionType.UpdateReplace : TableTransactionActionType.Add, row, prior.HasValue ? row.ETag : default));
-                batch.Items.Add(new EntityVideoBatchItem { EntityId = action.EntityId, RunId = run.RunId, Orientation = action.Orientation });
+                batch.Items.Add(new EntityVideoBatchItem { EntityId = action.EntityId, RunId = run.RunId, Orientation = action.Orientation, Name = source.Entity.Name });
             }
             var manifest = new TableEntity(org.Id, batchKey) { ["Data"] = JsonConvert.SerializeObject(batch), ["Pending"] = false };
             changes.Add(new TableTransactionAction(TableTransactionActionType.Add, manifest));
@@ -206,11 +313,22 @@ namespace LagoVista.MediaServices.CloudRepos
                         row["JournalSequence"] = ++sequence;
                         row["JournalState"] = state;
                     }
+                    if (run.BatchId != null) run.CaptureStage();
                     row["Data"] = JsonConvert.SerializeObject(run);
                     row["Pending"] = run.Pending;
                     row["Until"] = claim ? DateTimeOffset.UtcNow.AddMinutes(10) : DateTimeOffset.UnixEpoch;
-                    var response = await table.UpdateEntityAsync(row, row.ETag, TableUpdateMode.Replace, ct);
-                    row.ETag = response.Headers.ETag.Value;
+                    if (!run.Pending && run.BatchId != null)
+                    {
+                        await table.SubmitTransactionAsync(new[] {
+                            new TableTransactionAction(TableTransactionActionType.UpdateReplace, row, row.ETag),
+                            new TableTransactionAction(TableTransactionActionType.UpsertReplace, HistoryRow(row.PartitionKey, run))
+                        }, ct);
+                    }
+                    else
+                    {
+                        var response = await table.UpdateEntityAsync(row, row.ETag, TableUpdateMode.Replace, ct);
+                        row.ETag = response.Headers.ETag.Value;
+                    }
                     if (changed)
                     {
                         try
@@ -235,6 +353,9 @@ namespace LagoVista.MediaServices.CloudRepos
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
+                    run.FailedStage = run.Stage;
+                    run.RetryRequiresReview = (run.Stage == "Submitting assembly" || run.Stage == "Submitting publication") &&
+                        (!(ex is InvalidOperationException) || ex.Message.StartsWith("Submission interrupted", StringComparison.Ordinal));
                     run.Stage = "Failed";
                     run.Error = ex is InvalidOperationException ? ex.Message : "Check video production logs for run " + run.RunId;
                     Get<ILogger<EntityVideoRuns>>().LogError(ex, "Video run {RunId} failed", run.RunId);
@@ -286,6 +407,12 @@ namespace LagoVista.MediaServices.CloudRepos
                 run.AttemptId = c.AssemblyState.AttemptId;
                 run.Stage = run.Stage == "Submitting assembly" ? "Waiting for assembly" : "Waiting for publication";
             }
+            if (run.BatchId != null && c?.AssemblyState?.AttemptId != null && c.AssemblyState.AttemptId == run.AttemptId)
+            {
+                var attempt = c.AssemblyHistory?.LastOrDefault(h => h.AttemptId == run.AttemptId);
+                if (attempt?.Kind == "assemble") run.CurrentResult().AssemblyOperationId = attempt.EngineeringOperationId;
+                if (attempt?.Kind == "publish") run.CurrentResult().PublicationOperationId = attempt.EngineeringOperationId;
+            }
             var waiting = run.Stage == "Waiting for assembly" || run.Stage == "Waiting for publication" || run.Stage == "Waiting for processor";
             if (waiting)
             {
@@ -317,6 +444,7 @@ namespace LagoVista.MediaServices.CloudRepos
                         new Dictionary<string, JToken> { [property] = new JValue(c.VimeoVideoUrl) }, user, ct);
                     if (!patch.Successful) throw new InvalidOperationException(patch.Errors.First().Message);
                 }
+                if (run.BatchId != null) run.CompleteOrientation(plan.Next == EntityVideoStep.UpdateUrl);
                 if (a.Orientation == "both" && !run.Portrait)
                 {
                     run.Portrait = true;
@@ -373,6 +501,13 @@ namespace LagoVista.MediaServices.CloudRepos
                 var job = Require(result);
                 run.AttemptId = job.Composition.AssemblyState.AttemptId;
                 run.Stage = assemble ? "Waiting for assembly" : "Waiting for publication";
+                if (run.BatchId != null)
+                {
+                    var resultState = run.CurrentResult();
+                    resultState.WorkPerformed = true;
+                    if (assemble) resultState.AssemblyOperationId = job.Composition.AssemblyState.EngineeringOperationId;
+                    else resultState.PublicationOperationId = job.Composition.AssemblyState.EngineeringOperationId;
+                }
                 return;
             }
             if (next != EntityVideoStep.ApplyTemplate)
@@ -389,6 +524,7 @@ namespace LagoVista.MediaServices.CloudRepos
                 var linked = await manager.PatchVideoCompositionInfoAsync(a.EntityType, a.EntityId, info, org, user, ct);
                 if (!linked.Successful) throw new InvalidOperationException(linked.Errors.First().Message);
             }
+            if (run.BatchId != null) run.CurrentResult().WorkPerformed = true;
             run.Stage = "Applying template";
             await checkpoint();
             run.CompositionId = Require(await Get<IEntityVideoProductionOrchestrator>().CreateCompositionAsync(

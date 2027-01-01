@@ -175,6 +175,79 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void BatchRetryKeepsCompletedLandscapeAndReconcilesOnlyFailedPortrait()
+        {
+            var run = new EntityVideoRun
+            {
+                BatchId = "batch", RunId = "old", Stage = "Failed", Portrait = true, Error = "Vimeo failed",
+                Action = new EntityVideoAction { PostPresenterOnly = true, Orientation = "both", ExpectedPortraitTemplateId = "t", ExpectedPortraitTemplateVersion = 2 },
+                LandscapeResult = new EntityVideoOrientationResult { Stage = "Completed", PublicationOperationId = "wide-publish" },
+                PortraitResult = new EntityVideoOrientationResult { Stage = "Failed", AssemblyOperationId = "tall-assemble" }
+            };
+            var retry = run.CreateRetry("new");
+            Assert.IsNotNull(retry);
+            Assert.AreEqual("new", retry.RunId);
+            Assert.AreEqual("batch", retry.BatchId);
+            Assert.IsTrue(retry.Portrait && retry.Pending && retry.Action.PostPresenterOnly);
+            Assert.AreEqual("Completed", retry.LandscapeResult.Stage);
+            Assert.AreEqual("wide-publish", retry.LandscapeResult.PublicationOperationId);
+            Assert.AreEqual("tall-assemble", retry.PortraitResult.AssemblyOperationId);
+            Assert.AreEqual(2, retry.Action.ExpectedPortraitTemplateVersion);
+            Assert.IsNull(retry.AttemptId);
+            Assert.IsNull(retry.Error);
+            Assert.AreEqual("Failed", run.Stage);
+
+            var composition = new VideoComposition
+            {
+                VimeoVideoUrl = "https://vimeo.com/123", PublishedTemplateId = "t", PublishedTemplateVersion = 1,
+                AssembledTemplateId = "t", AssembledTemplateVersion = 2, IsReady = true,
+                CurrentInputSha256 = "current", OutputInputSha256 = "current"
+            };
+            Assert.AreEqual(EntityVideoStep.Publish,
+                EntityVideoPlan.EvaluatePostPresenter(composition.VimeoVideoUrl, composition, "t", 2, false, composition.IsCurrent).Next);
+            composition.PublishedTemplateVersion = 2;
+            Assert.AreEqual(EntityVideoStep.UpdateUrl,
+                EntityVideoPlan.EvaluatePostPresenter("https://vimeo.com/456", composition, "t", 2, false, false).Next);
+            Assert.AreEqual(EntityVideoStep.Done,
+                EntityVideoPlan.EvaluatePostPresenter(composition.VimeoVideoUrl, composition, "t", 2, false, false).Next);
+        }
+
+        [TestMethod]
+        public void BatchRetryRejectsPendingCompletedAndUncertainSubmission()
+        {
+            var run = new EntityVideoRun { BatchId = "batch", Stage = "Queued",
+                Action = new EntityVideoAction { PostPresenterOnly = true } };
+            Assert.IsNull(run.CreateRetry("new"));
+            run.Stage = "Completed";
+            Assert.IsNull(run.CreateRetry("new"));
+            run.Stage = "Failed";
+            run.RetryRequiresReview = true;
+            Assert.IsNull(run.CreateRetry("new"));
+            run.RetryRequiresReview = false;
+            run.Error = "Submission interrupted. Check the workbench before resuming.";
+            Assert.IsNull(run.CreateRetry("new"));
+        }
+
+        [TestMethod]
+        public void BatchResultSeparatesSkippedAndCompletedOrientations()
+        {
+            var run = new EntityVideoRun { BatchId = "batch", Stage = "Queued", Action = new EntityVideoAction { Orientation = "both" } };
+            run.CaptureStage();
+            run.CompleteOrientation(false);
+            run.Portrait = true;
+            run.Stage = "Queued";
+            run.CaptureStage();
+            run.CurrentResult().WorkPerformed = true;
+            run.CompleteOrientation(false);
+            run.Stage = "Completed";
+            run.CaptureStage();
+            var restored = Newtonsoft.Json.JsonConvert.DeserializeObject<EntityVideoRun>(Newtonsoft.Json.JsonConvert.SerializeObject(run));
+            Assert.AreEqual("Skipped", restored.LandscapeResult.Stage);
+            Assert.AreEqual("Completed", restored.PortraitResult.Stage);
+            Assert.IsFalse(restored.Pending);
+        }
+
+        [TestMethod]
         public void UnknownPublicationRequiresReview()
         {
             var c = new VideoComposition { VimeoVideoUrl = "https://vimeo.com/123" };
