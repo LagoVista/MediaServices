@@ -9,6 +9,7 @@ using LagoVista.IoT.Logging.Loggers;
 using LagoVista.MediaServices.Interfaces;
 using LagoVista.MediaServices.Models;
 using LagoVista.MediaServices.Services;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -26,12 +27,14 @@ namespace LagoVista.MediaServices.Managers
         private readonly INotificationPublisher _notificationPublisher;
         private readonly ILogger _adminLogger;
         private readonly IBillingEventRecorder _billingEventRecorder;
+        private readonly IServiceScopeFactory _scopeFactory;
         private static readonly TimeSpan ProviderStatusPollInterval = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan ProviderStatusPollTimeout = TimeSpan.FromMinutes(5);
 
         public VideoAvatarManager(IVideoAvatarRepo repo, IMediaServicesManager mediaServicesManager, IBillingEventRecorder billingEventRecorder,
-                                  IHeyGenVideoService heyGenVideoService, ICoreAppServices coreAppServices) : base(coreAppServices)
+                                  IHeyGenVideoService heyGenVideoService, ICoreAppServices coreAppServices, IServiceScopeFactory scopeFactory) : base(coreAppServices)
         {
+            _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
             _repo = repo ?? throw new NullReferenceException(nameof(repo));
             _mediaServicesManager = mediaServicesManager ?? throw new NullReferenceException(nameof(mediaServicesManager));
             _heyGenVideoService = heyGenVideoService ?? throw new NullReferenceException(nameof(heyGenVideoService));
@@ -390,7 +393,17 @@ namespace LagoVista.MediaServices.Managers
                 return;
             }
 
-            var queued = queue.TryQueueBackgroundWorkItem(cancellationToken => ReconcileProviderAvatarInBackgroundAsync(avatarId, reconciliationOrg, reconciliationUser, cancellationToken));
+            // Retain only the root-owned scope factory and the queued identity, not this request manager.
+            var scopeFactory = _scopeFactory;
+            var queued = queue.TryQueueBackgroundWorkItem(async cancellationToken =>
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                using var scope = scopeFactory.CreateScope();
+                var manager = (VideoAvatarManager)scope.ServiceProvider.GetRequiredService<IVideoAvatarManager>();
+                await manager.ReconcileProviderAvatarInBackgroundAsync(avatarId, reconciliationOrg, reconciliationUser, cancellationToken);
+            });
 
             if (!queued)
             {
@@ -433,7 +446,16 @@ namespace LagoVista.MediaServices.Managers
                 return;
             }
 
-            var queued = queue.TryQueueBackgroundWorkItem(cancellationToken => PollProviderAvatarStatusAsync(avatarId, pollingOrg, pollingUser, cancellationToken));
+            var scopeFactory = _scopeFactory;
+            var queued = queue.TryQueueBackgroundWorkItem(async cancellationToken =>
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                using var scope = scopeFactory.CreateScope();
+                var manager = (VideoAvatarManager)scope.ServiceProvider.GetRequiredService<IVideoAvatarManager>();
+                await manager.PollProviderAvatarStatusAsync(avatarId, pollingOrg, pollingUser, cancellationToken);
+            });
 
             if (!queued)
             {
