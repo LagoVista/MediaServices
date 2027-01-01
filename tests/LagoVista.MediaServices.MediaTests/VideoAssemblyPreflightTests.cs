@@ -24,6 +24,56 @@ namespace LagoVista.MediaServices.MediaTests
     [TestClass]
     public class VideoAssemblyPreflightTests
     {
+        [TestMethod]
+        public void StampSpansFourSecondBlockAndOneSecondOutro()
+        {
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            StringAssert.Contains(builder.BuildAssemblyStamp(4, 1280, 720, "AT-7F3C92", 1), "Dialogue: 10,0:00:02.00,");
+            StringAssert.Contains(builder.BuildAssemblyStamp(1, 1280, 720, "AT-7F3C92"), "Dialogue: 10,0:00:00.00,");
+        }
+
+        [DataTestMethod]
+        [DataRow(1280, 720, 6)]
+        [DataRow(720, 1280, 6)]
+        [DataRow(720, 1280, 2)]
+        public async Task AssemblyStampAppearsOnlyInFinalThreeSeconds(int width, int height, int seconds)
+        {
+            var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
+            var doc = builder.BuildAssemblyStamp(seconds, width, height, "AT-7F3C92");
+            StringAssert.Contains(doc, "AT-7F3C92");
+            Assert.IsFalse(doc.Contains("Assembler"));
+            var path = System.IO.Path.GetTempFileName();
+            try
+            {
+                await System.IO.File.WriteAllTextAsync(path, doc);
+                var start = new System.Diagnostics.ProcessStartInfo("ffmpeg") {
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(path),
+                    UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                foreach (var arg in new[] { "-loglevel", "error", "-f", "lavfi", "-i", $"color=black:s={width}x{height}:r=1:d={seconds}",
+                    "-vf", $"ass={System.IO.Path.GetFileName(path)}", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1" }) start.ArgumentList.Add(arg);
+                using var process = System.Diagnostics.Process.Start(start);
+                using var output = new System.IO.MemoryStream();
+                var stderr = process.StandardError.ReadToEndAsync();
+                await process.StandardOutput.BaseStream.CopyToAsync(output);
+                await process.WaitForExitAsync();
+                Assert.AreEqual(0, process.ExitCode, await stderr);
+                int stride = width * height * 3;
+                Assert.AreEqual((long)seconds * stride, output.Length);
+                var pixels = output.GetBuffer();
+                for (int frame = 0; frame < seconds; frame++)
+                {
+                    int bright = 0;
+                    for (int y = height * 8 / 10; y < height; y++)
+                        for (int x = width / 3; x < width; x++)
+                            if (pixels[frame * stride + (y * width + x) * 3] > 200) bright++;
+                    Assert.AreEqual(frame >= Math.Max(0, seconds - 3), bright > 20, $"Frame {frame}");
+                }
+            }
+            catch (System.ComponentModel.Win32Exception) { Assert.Inconclusive("FFmpeg unavailable on test agent."); }
+            finally { System.IO.File.Delete(path); }
+        }
+
         [DataTestMethod]
         [DataRow(1920, 1080)]
         [DataRow(1080, 1920)]
@@ -151,42 +201,47 @@ namespace LagoVista.MediaServices.MediaTests
             var block = new Renderer.VideoAssemblyBlock { Labels = new List<Renderer.VideoAssemblyTextLabel> { label } };
             var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
             var doc = builder.Build(block, 5, width, height);
-            StringAssert.Contains(doc, @"\b800\fs92\q1");
+            StringAssert.Contains(doc, @"\fnLato\b700\fs110.4\q1");
             StringAssert.Contains(doc, @"How Your AppTrex\NAccount Works\NNo credit card required.");
             StringAssert.Contains(doc, $",Default,,{(width - maxWidth) / 2},{width - maxWidth - (width - maxWidth) / 2},0,,");
             Assert.AreEqual(92, LagoVista.VideoAssembly.AssSubtitleDocumentBuilder.FitFontSize(label, width, width * 2));
             label.MaxWidth = null;
             Assert.AreEqual(92, LagoVista.VideoAssembly.AssSubtitleDocumentBuilder.FitFontSize(label, width, width * 2));
-            StringAssert.Contains(builder.Build(block, 5, width, height), @"\fs92\q2");
+            StringAssert.Contains(builder.Build(block, 5, width, height), @"\fs110.4\q2");
         }
 
         [DataTestMethod]
         [DataRow(false)]
         [DataRow(true)]
-        public void SameVersionAssemblyPreservesSavedIntroAndClosingLabelLayout(bool portrait)
+        public void OnlyCustomizedBlocksKeepSavedDesign(bool portrait)
         {
             var saved = Composition(portrait ? VideoProductionAspectRatio.Portrait9x16 : VideoProductionAspectRatio.Landscape16x9);
-            var intro = saved.Blocks[0];
-            intro.Role = VideoCompositionBlockRole.Intro;
-            intro.Id = "intro";
-            intro.CompositionLabels = new List<VideoCompositionTextLabel> {
-                new VideoCompositionTextLabel { Id = "title", Text = "How Your AppTrex\nAccount Works", FontSize = 92, MaxWidth = 960, X = 540, Y = 935 }
-            };
-            var closing = new VideoCompositionBlock { Id = "closing", Role = VideoCompositionBlockRole.CallToAction };
-            closing.CompositionLabels = new List<VideoCompositionTextLabel> {
-                new VideoCompositionTextLabel { Id = "cta", Text = "Get started", FontSize = 71, MaxWidth = 940, X = 540, Y = 1000 }
-            };
-            saved.Blocks.Add(closing);
+            var block = saved.Blocks[0];
+            block.SourceBlockTemplate = EntityHeader.Create(MediaId, "Introduction");
+            block.CompositionLabels = new List<VideoCompositionTextLabel> { new VideoCompositionTextLabel { FontSize = 92 } };
             var effective = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(saved));
-            foreach (var block in effective.Blocks)
-                block.CompositionLabels[0].FontSize = 44;
-            var method = typeof(VideoAssemblyRequestManager).GetMethod("PreserveSavedLabelLayout", BindingFlags.NonPublic | BindingFlags.Static);
+            effective.Blocks[0].CompositionLabels[0].FontSize = 62;
+            var method = typeof(VideoAssemblyRequestManager).GetMethod("PreserveCustomBlocks", BindingFlags.NonPublic | BindingFlags.Static);
+            method.Invoke(null, new object[] { effective, saved });
+            Assert.AreEqual(62, effective.Blocks[0].CompositionLabels[0].FontSize);
+            block.CustomizedFromTemplate = block.SourceBlockTemplate;
+            block.SourceBlockTemplate = null;
             method.Invoke(null, new object[] { effective, saved });
             Assert.AreEqual(92, effective.Blocks[0].CompositionLabels[0].FontSize);
-            Assert.AreEqual(71, effective.Blocks[1].CompositionLabels[0].FontSize);
-            Assert.AreEqual(intro.CompositionLabels[0].Text, effective.Blocks[0].CompositionLabels[0].Text);
-            Assert.AreEqual(935, effective.Blocks[0].CompositionLabels[0].Y);
-            Assert.AreNotSame(intro.CompositionLabels[0], effective.Blocks[0].CompositionLabels[0]);
+            Assert.AreNotSame(block, effective.Blocks[0]);
+        }
+
+        [TestMethod]
+        public void AdaptiveTextPreservesHardBreaksAndHonorsMinimum()
+        {
+            var label = new VideoCompositionTextLabel { FontSize = 92, MinimumFontSize = 40, MaximumLines = 2, MaximumTextHeight = 132, MaxWidth = 960 };
+            var method = typeof(VideoAssemblyRequestManager).GetMethod("FitBoundText", BindingFlags.NonPublic | BindingFlags.Static);
+            var fit = ((string Text, int Size))method.Invoke(null, new object[] { label, "Title\nSubtitle" });
+            Assert.AreEqual("Title\nSubtitle", fit.Text);
+            Assert.AreEqual(60, fit.Size);
+            label.MaxWidth = 20;
+            fit = ((string Text, int Size))method.Invoke(null, new object[] { label, "Long bound title" });
+            Assert.AreEqual(40, fit.Size);
         }
 
         [DataTestMethod]
@@ -300,6 +355,7 @@ namespace LagoVista.MediaServices.MediaTests
             block.Labels[0].Text = "Short";
             var builder = new LagoVista.VideoAssembly.AssSubtitleDocumentBuilder(new LagoVista.VideoAssembly.VideoAssemblyOptions());
             var document = builder.Build(block, 5, width, height, new DateTime(2026, 12, 15), true);
+            StringAssert.Contains(document, "Kerning: yes");
             StringAssert.Contains(document, $"PlayResX: {width}");
             StringAssert.Contains(document, $"PlayResY: {height}");
             StringAssert.Contains(document, $"\\an8\\pos({width / 2},{height / 2})");
@@ -451,6 +507,24 @@ namespace LagoVista.MediaServices.MediaTests
                 Assert.AreEqual(Math.Min(width, expectedLeft + overlayWidth) - 1, (double)right, 2.0, "right");
                 Assert.AreEqual(Math.Min(height, expectedTop + overlayHeight) - 1, (double)bottom, 2.0, "bottom");
             }
+        }
+
+        [TestMethod]
+        public void SlideBackgroundUsesExplicitThenSlideThenComposition()
+        {
+            var composition = Composition(VideoProductionAspectRatio.Portrait9x16);
+            var block = composition.Blocks[0];
+            block.Type = VideoCompositionBlockType.Image;
+            composition.BackgroundMediaResource = EntityHeader.Create(TemplateId, "Composition");
+            var method = typeof(VideoAssemblyRequestManager).GetMethod("ResolveSlideSource", BindingFlags.NonPublic | BindingFlags.Static);
+            EntityHeader Resolve() => (EntityHeader)method.Invoke(null, new object[] { composition, block });
+            block.BackgroundMediaResource = EntityHeader.Create(MediaId, "Block");
+            Assert.AreSame(block.BackgroundMediaResource, Resolve());
+            block.BackgroundMediaResource = null;
+            Assert.AreSame(block.MediaResource, Resolve());
+            block.MediaResource = null;
+            Assert.AreSame(composition.BackgroundMediaResource, Resolve());
+            Assert.IsNull(block.MediaResource);
         }
 
         [TestMethod]
@@ -629,7 +703,7 @@ namespace LagoVista.MediaServices.MediaTests
             };
             var fixture = new Fixture(composition);
             fixture.Templates.Setup(manager => manager.GetVideoCompositionBlockTemplateAsync(TemplateId, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
-                .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
+                .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", Revision = 7, IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
             foreach (var id in new[] { localId, templateId, defaultId, MediaId, localAudioId, templateAudioId })
             {
                 fixture.Media.Setup(manager => manager.GetMediaResourceRecordAsync(id, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
@@ -643,7 +717,11 @@ namespace LagoVista.MediaServices.MediaTests
             async Task Check(string expected, string expectedAudio, double volume)
             {
                 var copy = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(composition));
-                var resolved = await (Task<InvokeResult>)resolve.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None });
+                var snapshots = new List<AssemblyBlockSnapshot>();
+                var resolved = await (Task<InvokeResult>)resolve.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None, snapshots });
+                Assert.AreEqual(TemplateId, snapshots[0].TemplateId);
+                Assert.AreEqual("Presenter template", snapshots[0].TemplateName);
+                Assert.AreEqual("7", snapshots[0].TemplateRevision);
                 Assert.IsTrue(resolved.Successful);
                 TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
                 TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
@@ -666,7 +744,10 @@ namespace LagoVista.MediaServices.MediaTests
                 Assert.AreEqual(456, label.Y);
                 Assert.AreEqual(42, label.FontSize);
             }
-            await Check(localId, localAudioId, 0.37);
+            await Check(templateId, localAudioId, 0.37);
+            template.BackgroundMediaResource = null;
+            await Check(defaultId, localAudioId, 0.37);
+            template.BackgroundMediaResource = EntityHeader.Create(templateId, "Template");
             local.BackgroundMediaResource = null;
             local.BackgroundAudioMediaResource = null;
             local.ShowAiGeneratedCharacter = true; // A manually styled label must not be duplicated.

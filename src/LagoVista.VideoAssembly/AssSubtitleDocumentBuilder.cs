@@ -47,6 +47,7 @@ namespace LagoVista.VideoAssembly
             var document = new StringBuilder();
             document.AppendLine("[Script Info]");
             document.AppendLine("ScriptType: v4.00+");
+            document.AppendLine("Kerning: yes");
             document.AppendLine($"PlayResX: {frameWidth}");
             document.AppendLine($"PlayResY: {frameHeight}");
             document.AppendLine("ScaledBorderAndShadow: yes");
@@ -70,7 +71,8 @@ namespace LagoVista.VideoAssembly
                     var endSeconds = Math.Min(blockDurationSeconds, Math.Max(startSeconds + 0.01, requestedEndSeconds));
                     if (startSeconds >= blockDurationSeconds) continue;
 
-                    var weight = label.Bold ? 800 : 400;
+                    var lato = String.Equals(_options.FontFamily, "Lato", StringComparison.OrdinalIgnoreCase);
+                    var weight = label.Bold ? (lato ? 700 : 800) : 400;
                     var color = ConvertColor(label.Color);
                     var effectColor = ConvertColor(label.EffectColor);
                     var alignment = ResolveAlignment(label.Alignment);
@@ -86,7 +88,10 @@ namespace LagoVista.VideoAssembly
                     var eventMargins = $"{margin},{rightMargin},0";
                     var size = widths != null && widths.TryGetValue(label, out var measured)
                         ? FitFontSize(label, frameWidth, measured) : label.FontSize;
-                    var baseOverrides = $"\\an{alignment}\\pos({label.X},{label.Y})\\fn{EscapeOverride(_options.FontFamily)}\\b{weight}\\fs{size}\\q{(wrap ? 1 : 2)}";
+                    // libass sizes by ascent + descent. Lato's 2400 design units span 2000 units/em.
+                    // Apply once to both measurement and final output, leaving the authored CSS size intact.
+                    var assSize = (lato ? size * 1.2 : size).ToString("0.###", CultureInfo.InvariantCulture);
+                    var baseOverrides = $"\\an{alignment}\\pos({label.X},{label.Y})\\fn{EscapeOverride(_options.FontFamily)}\\b{weight}\\fs{assSize}\\q{(wrap ? 1 : 2)}";
 
                     switch (label.Effect)
                     {
@@ -131,6 +136,19 @@ namespace LagoVista.VideoAssembly
 
             return document.ToString();
         }
+
+        public string BuildAssemblyStamp(double durationSeconds, int frameWidth, int frameHeight, string productionCode, double followingSeconds = 0)
+        {
+            var document = new StringBuilder(Build(new VideoAssemblyBlock(), durationSeconds, frameWidth, frameHeight));
+            var size = Math.Max(18, Math.Min(frameWidth, frameHeight) / 18);
+            var pad = Math.Max(3, size / 6);
+            var style = $"Style: Production,{_options.FontFamily},{size},&H00FFFFFF,&H00FFFFFF,&H28101010,&H28101010,-1,0,0,0,100,100,0,0,3,{pad},0,3,0,0,0,1";
+            document.Replace("[Events]", style + Environment.NewLine + "[Events]");
+            var position = $"{{\\an3\\pos({frameWidth * 94 / 100},{frameHeight * 91 / 100})}}";
+            document.AppendLine($"Dialogue: 10,{FormatTime(Math.Max(0, durationSeconds + followingSeconds - 3))},{FormatTime(durationSeconds + 1)},Production,,0,0,0,,{position}{EscapeText(productionCode)}");
+            return document.ToString();
+        }
+
 
         private static bool AppendCapabilityCards(StringBuilder document, VideoAssemblyBlock block, double duration, int w, int h)
         {

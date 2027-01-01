@@ -5,6 +5,7 @@
 using LagoVista.Core.Models.UIMetaData;
 using LagoVista.MediaServices.Models;
 using Microsoft.AspNetCore.Mvc;
+using SixLabors.ImageSharp.Processing;
 using System;
 using LagoVista.Core;
 using LagoVista.Core.Validation;
@@ -171,46 +172,6 @@ namespace LagoVista.MediaServices.Rest.Controllers
                 return Task.FromResult(InvokeResult<MediaResourceSummary>.FromError("A destination is required."));
             return _mediaServicesManager.MoveMediaResourceAsync(id, request.SourceLibraryId, request.DestinationLibraryId,
                 request.ParentFolderId, OrgEntityHeader, UserEntityHeader);
-        }
-
-        [HttpPost("/api/media/resource/texttospeech")]
-        public Task<InvokeResult<MediaResourceSummary>> AddTextToSpeechAsync([FromBody] TextToSpeechRequest tts)
-        {
-            return _mediaServicesManager.GenerateAudioAsync(tts, OrgEntityHeader, UserEntityHeader);
-        }
-
-        [HttpPut("/api/media/resource/texttospeech/{id}")]
-        public Task<InvokeResult<MediaResourceSummary>> UpdateTextToSpeechAsync(string id, [FromBody] TextToSpeechRequest tts)
-        {
-            return _mediaServicesManager.UpdateGeneratedAudioAsync(id, tts, OrgEntityHeader, UserEntityHeader);
-        }
-
-
-        [HttpPost("/api/media/resource/{id}/texttospeech")]
-        public Task<InvokeResult<MediaResourceSummary>> AddTextToSpeechAsync([FromBody] TextToSpeechRequest tts, string id)
-        {
-            return _mediaServicesManager.UpdateAudioAsync(id, tts, OrgEntityHeader, UserEntityHeader);
-        }
-
-        [HttpGet("/api/media/resource/texttospeech/voices/{languageCode}")]
-        public Task<InvokeResult<List<EntityHeader>>> GetVoicesForLanguageAsync(string languagecode)
-        {
-            return _mediaServicesManager.GetVoicesAsync(languagecode, OrgEntityHeader, UserEntityHeader);
-        }
-
-        [HttpGet("/api/media/resource/texttospeech/preview")]
-        public async Task<IActionResult> PreviewAudioAsync(string text, string language, string voice, string gender)
-        {
-            var tts = new TextToSpeechRequest()
-            {
-                Text = text,
-                Language = language,
-                Gender = gender, 
-                Voice = voice
-            };
-
-            var result = await _mediaServicesManager.PreviewAudioAsync(tts, OrgEntityHeader, UserEntityHeader);
-            return File(result, "audio/mpeg", "preview.mp3");
         }
 
         /// <summary>
@@ -472,6 +433,28 @@ namespace LagoVista.MediaServices.Rest.Controllers
         public Task<InvokeResult<PublicMediaResourceUrl>> GetMediaResourcePublicUrl(string id)
         {
             return _mediaServicesManager.GetPublicMediaResourceUrlAsync(id, OrgEntityHeader, UserEntityHeader);
+        }
+
+        [McpEndpoint("media-image-review-preview", FamilyId = "media", DevOnly = true,
+            Description = "Read one authorized image revision for blind visual review. Returns a bounded JPEG thumbnail as base64 JSON without provider metadata. Do not use as an edit source.")]
+        [Authorize]
+        [HttpGet("/api/media/resource/{id}/review-preview/{revisionid}")]
+
+        public async Task<IActionResult> ReviewImageRevision(string id, string revisionid)
+        {
+            var media = await _mediaServicesManager.GetMediaRevisionAsync(id, revisionid, OrgEntityHeader, UserEntityHeader);
+            using var picture = SixLabors.ImageSharp.Image.Load(media.ImageBytes);
+            picture.Metadata.ExifProfile = null;
+            picture.Metadata.XmpProfile = null;
+            picture.Metadata.IccProfile = null;
+            picture.Mutate(ctx => ctx.Resize(new ResizeOptions
+            {
+                Mode = ResizeMode.Max, Size = new SixLabors.ImageSharp.Size(384, 384)
+            }));
+            using var output = new MemoryStream();
+            await picture.SaveAsync(output, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 78 }, HttpContext.RequestAborted);
+            Response.Headers["Cache-Control"] = "private, no-store";
+            return Ok(new { jpegBase64 = Convert.ToBase64String(output.ToArray()) });
         }
 
         [McpEndpoint("media-resource-image-download",

@@ -21,7 +21,7 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public Task UpdateBrandStandardsAsync(BrandStandards brandStandards)
         {
-            return UpsertDocumentAsync(brandStandards);
+            return UpsertDocumentAsync(brandStandards, checkEtag: true);
         }
 
         public Task DeleteBrandStandardsAsync(string id)

@@ -8,6 +8,9 @@ namespace LagoVista.MediaServices.Models
 {
     public sealed class HeyGenVideoRequest
     {
+        [JsonIgnore]
+        public bool? PremiumProvider { get; set; }
+
         [JsonProperty("type")]
         public string Type { get; set; } = "avatar";
 
@@ -128,6 +131,7 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class HeyGenVideoSubmission
     {
+        public string BillingProductId { get; set; }
         public string VideoId { get; set; }
         public string RequestId { get; set; }
     }
@@ -142,6 +146,7 @@ namespace LagoVista.MediaServices.Models
 
     public sealed class HeyGenAvatarCreationResult
     {
+        public string BillingProductId { get; set; }
         public string AvatarGroupId { get; set; }
         public string AvatarId { get; set; }
         public string Status { get; set; }

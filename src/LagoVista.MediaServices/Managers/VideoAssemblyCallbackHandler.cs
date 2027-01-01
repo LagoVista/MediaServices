@@ -201,14 +201,23 @@ namespace LagoVista.MediaServices.Managers
                     break;
             }
 
-            if (!String.IsNullOrWhiteSpace(registration.EngineeringOperationId) &&
-                (callback.Type == VideoAssemblyCallbackType.Completed || callback.Type == VideoAssemblyCallbackType.Failed))
+            if (!String.IsNullOrWhiteSpace(registration.EngineeringOperationId))
             {
-                var attempt = composition.AssemblyHistory?.FirstOrDefault(item => item.EngineeringOperationId == registration.EngineeringOperationId);
+                var attempt = composition.AssemblyHistory?.FirstOrDefault(item => item.EngineeringOperationId == registration.EngineeringOperationId && item.AttemptId == callback.AttemptId);
                 if (attempt != null)
                 {
-                    attempt.Outcome = callback.Type == VideoAssemblyCallbackType.Completed ? "succeeded" : "failed";
-                    attempt.CompletedUtc = callbackTimestamp;
+                    if (!isVimeoPublish)
+                    {
+                        attempt.StartedUtc ??= callback.WorkerStartedUtc;
+                        attempt.ProcessorVersion ??= callback.ProcessorVersion;
+                        attempt.WorkerInstance ??= callback.WorkerInstance;
+                    }
+                    if (callback.Type == VideoAssemblyCallbackType.Completed || callback.Type == VideoAssemblyCallbackType.Failed)
+                    {
+                        attempt.Outcome = callback.Type == VideoAssemblyCallbackType.Completed ? "succeeded" : "failed";
+                        attempt.CompletedUtc = callbackTimestamp;
+                        if (callback.Type == VideoAssemblyCallbackType.Completed) attempt.MediaResourceId = callback.MediaResourceId;
+                    }
                 }
             }
             await _videoCompositionRepo.UpdateVideoCompositionAsync(composition);

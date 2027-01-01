@@ -715,6 +715,8 @@ namespace LagoVista.MediaServices.Models
                     content.AppendLine($"effectColor={NormalizeHashValue(label.EffectColor)}");
                     content.AppendLine($"alignment={label.Alignment}");
                     content.AppendLine($"maxWidth={NormalizeHashValue(label.MaxWidth)}");
+                    if (label.MinimumFontSize.HasValue || label.MaximumLines.HasValue || label.MaximumTextHeight.HasValue)
+                        content.AppendLine($"fit={label.MinimumFontSize}/{label.MaximumLines}/{label.MaximumTextHeight}");
                     content.AppendLine($"delaySeconds={NormalizeHashValue(label.DelaySeconds)}");
                     content.AppendLine($"visibleDurationSeconds={NormalizeHashValue(label.VisibleDurationSeconds)}");
                     content.AppendLine($"fadeInSeconds={NormalizeHashValue(label.FadeInSeconds)}");
@@ -863,6 +865,7 @@ namespace LagoVista.MediaServices.Models
                 ReviewStatus = ReviewStatus ?? EntityHeader<VideoCompositionReviewStatus>.Create(VideoCompositionReviewStatus.NotReviewed),
                 OutputMediaResource = OutputMediaResource,
                 BlockCount = Blocks?.Count ?? 0,
+                ProductionCodes = AssemblyHistory?.Where(a => !String.IsNullOrWhiteSpace(a?.ProductionCode)).Select(a => a.ProductionCode).Distinct().ToList(),
                 TotalDurationSeconds = CalculateKnownDurationSeconds(),
                 VimeoVideoUrl = VimeoVideoUrl,
                 PublishedTemplateId = PublishedTemplateId,
@@ -911,6 +914,8 @@ namespace LagoVista.MediaServices.Models
 
         // Null for a standalone copied block; set for a live block-template reference.
         public EntityHeader SourceBlockTemplate { get; set; }
+        public EntityHeader CustomizedFromTemplate { get; set; }
+        public string BlockTemplateRevision { get; set; }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionBlock_Key, FieldType: FieldTypes.Text, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public string Key { get; set; }
@@ -1257,6 +1262,9 @@ namespace LagoVista.MediaServices.Models
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionTextLabel_FontSize, FieldType: FieldTypes.Integer, ResourceType: typeof(MediaServicesResources), IsRequired: true, IsUserEditable: true)]
         public int FontSize { get; set; } = 48;
+        public int? MinimumFontSize { get; set; }
+        public int? MaximumLines { get; set; }
+        public int? MaximumTextHeight { get; set; }
 
         [FormField(LabelResource: MediaServicesResources.Names.VideoCompositionTextLabel_Bold, FieldType: FieldTypes.CheckBox, ResourceType: typeof(MediaServicesResources), IsRequired: false, IsUserEditable: true)]
         public bool Bold { get; set; }
@@ -1343,8 +1351,25 @@ namespace LagoVista.MediaServices.Models
         }
     }
 
+    public sealed class AssemblyBlockSnapshot
+    {
+        public string BlockId { get; set; }
+        public string TemplateId { get; set; }
+        public string TemplateName { get; set; }
+        public string TemplateRevision { get; set; }
+        public string TemplateHash { get; set; }
+    }
+
     public sealed class VideoCompositionOperationReference
     {
+        public string TemplateId { get; set; }
+        public string TemplateName { get; set; }
+        public int? TemplateVersion { get; set; }
+        public string ProcessorVersion { get; set; }
+        public string ProductionCode { get; set; }
+        public string WorkerInstance { get; set; }
+        public string StartedUtc { get; set; }
+        public string RevisionId { get; set; }
         public string EngineeringOperationId { get; set; }
         public string RequestId { get; set; }
         public string AttemptId { get; set; }
@@ -1355,6 +1380,7 @@ namespace LagoVista.MediaServices.Models
         public string Outcome { get; set; }
         public string CompletedUtc { get; set; }
         public int BlockCount { get; set; }
+        public List<AssemblyBlockSnapshot> BlockSnapshots { get; set; }
     }
 
     public sealed class VideoCompositionAssemblyState
@@ -1434,6 +1460,7 @@ namespace LagoVista.MediaServices.Models
         GetListUrl: "/api/media/videocompositions", SaveUrl: "/api/media/videocomposition", GetUrl: "/api/media/videocomposition/{id}", FactoryUrl: "/api/media/videocomposition/factory", DeleteUrl: "/api/media/videocomposition/{id}")]
     public class VideoCompositionSummary : SummaryData
     {
+        public List<string> ProductionCodes { get; set; }
         public string PublishedTemplateId { get; set; }
         public int? PublishedTemplateVersion { get; set; }
         public EntityHeader<VideoCompositionStatus> Status { get; set; }

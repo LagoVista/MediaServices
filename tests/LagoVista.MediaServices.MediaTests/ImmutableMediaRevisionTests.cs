@@ -86,7 +86,6 @@ namespace LagoVista.MediaServices.MediaTests
                 repo.Object,
                 new Mock<ICategoryManager>().Object,
                 new Mock<IMediaLibraryRepo>().Object,
-                new Mock<ITextToSpeechService>().Object,
                 new Mock<IAdminLogger>().Object,
                 (appConfig ?? new Mock<IAppConfig>()).Object,
                 new Mock<IDependencyManager>().Object,
@@ -258,15 +257,6 @@ namespace LagoVista.MediaServices.MediaTests
                     NewMediaId, stream, "asset.mp4", "video/mp4", Org, User, "Asset", null, MediaId);
                 Assert.IsFalse(result.Successful);
             }
-            repo.Verify(item => item.AddMediaAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        }
-
-        [TestMethod]
-        public async Task NestedAudioWithoutLibraryIsRejectedBeforeGeneration()
-        {
-            var repo = new Mock<IMediaServicesRepo>();
-            await Assert.ThrowsExactlyAsync<NotAuthorizedException>(() => CreateManager(repo).GenerateAudioAsync(
-                new TextToSpeechRequest { ParentFolder = EntityHeader.Create(MediaId, "Folder") }, Org, User));
             repo.Verify(item => item.AddMediaAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 

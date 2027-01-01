@@ -239,6 +239,7 @@ namespace LagoVista.MediaServices.Services
 
     public sealed class HeyGenSpeechPreviewResult
     {
+        public string BillingProductId { get; set; }
         public string AudioUrl { get; set; }
         public int? DurationSeconds { get; set; }
         public decimal? EstimatedCost { get; set; }

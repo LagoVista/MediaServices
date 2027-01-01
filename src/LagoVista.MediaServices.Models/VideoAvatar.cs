@@ -223,6 +223,7 @@ namespace LagoVista.MediaServices.Models
 
     public class VideoAvatarLook
     {
+        public string BillingProductId { get; set; }
         public string Id { get; set; } = System.Guid.NewGuid().ToId();
 
         public string Name { get; set; }

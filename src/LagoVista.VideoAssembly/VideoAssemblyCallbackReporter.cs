@@ -125,6 +125,9 @@ namespace LagoVista.VideoAssembly
             {
                 Version = _request.Version,
                 EngineeringOperationId = _request.EngineeringOperationId,
+                WorkerStartedUtc = _request.WorkerStartedUtc,
+                ProcessorVersion = _request.ProcessorVersion,
+                WorkerInstance = _request.WorkerInstance,
                 JobType = VideoProcessorJobType.VideoAssembly,
                 RequestId = _request.RequestId,
                 AttemptId = _request.AttemptId,

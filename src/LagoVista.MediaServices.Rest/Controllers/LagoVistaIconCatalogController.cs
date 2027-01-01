@@ -24,12 +24,16 @@ namespace LagoVista.MediaServices.Rest.Controllers
             _manager = manager ?? throw new ArgumentNullException(nameof(manager));
         }
 
+        [Authorize]
+        [McpEndpoint("semantic-icon-catalog-list", FamilyId = "sys", DevOnly = true, Description = "Read the existing master icon catalog for an organization namespace, including published icon metadata and asset URLs. Use system for the system catalog.")]
         [HttpGet("/api/media/icons/semantic/catalog/{orgNamespace}/master")]
         public Task<InvokeResult<LagoVistaIconMasterCatalogDocument>> GetMasterCatalogAsync(string orgNamespace)
         {
             return _manager.GetMasterCatalogAsync(orgNamespace);
         }
 
+        [Authorize]
+        [McpEndpoint("semantic-icon-catalog-get", FamilyId = "sys", DevOnly = true, Description = "Read the existing family icon catalog by organization namespace and family key, including published icon metadata and asset URLs.")]
         [HttpGet("/api/media/icons/semantic/catalog/{orgNamespace}/family/{familyKey}")]
         public Task<InvokeResult<LagoVistaIconCatalogDocument>> GetFamilyCatalogAsync(string orgNamespace, string familyKey)
         {

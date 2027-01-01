@@ -36,30 +36,30 @@ namespace LagoVista.MediaServices.Managers
             return _promptBuilder.BuildPrompt(request, profileResult.Result);
         }
 
-        public async Task<InvokeResult<LagoVistaIconPublishResult>> GenerateAsync(LagoVistaIconGenerationRequest request, EntityHeader org, EntityHeader user)
+        public async Task<InvokeResult<LagoVistaIconAssetPublishRequest>> PrepareAsync(LagoVistaIconGenerationRequest request, EntityHeader org, EntityHeader user)
         {
             if (request == null)
-                return InvokeResult<LagoVistaIconPublishResult>.FromError("LagoVista icon generation request is required.");
+                return InvokeResult<LagoVistaIconAssetPublishRequest>.FromError("LagoVista icon generation request is required.");
 
             var profileResult = _styleProfileProvider.GetProfile(request.StyleProfileKey);
             if (!profileResult.Successful)
-                return profileResult.ToInvokeResult<LagoVistaIconPublishResult>();
+                return profileResult.ToInvokeResult<LagoVistaIconAssetPublishRequest>();
 
             var promptResult = _promptBuilder.BuildPrompt(request, profileResult.Result);
             if (!promptResult.Successful)
-                return promptResult.ToInvokeResult<LagoVistaIconPublishResult>();
+                return promptResult.ToInvokeResult<LagoVistaIconAssetPublishRequest>();
 
             var generator = _imageGenerators.FirstOrDefault();
             if (generator == null)
-                return InvokeResult<LagoVistaIconPublishResult>.FromError("No LagoVista icon image generator has been registered.");
+                return InvokeResult<LagoVistaIconAssetPublishRequest>.FromError("No LagoVista icon image generator has been registered.");
 
             var generatedImageResult = await generator.GenerateAsync(request, profileResult.Result, promptResult.Result, org, user);
             if (!generatedImageResult.Successful)
-                return generatedImageResult.ToInvokeResult<LagoVistaIconPublishResult>();
+                return generatedImageResult.ToInvokeResult<LagoVistaIconAssetPublishRequest>();
 
             var generatedImage = generatedImageResult.Result;
             if (generatedImage == null || generatedImage.ImageData == null || generatedImage.ImageData.Length == 0)
-                return InvokeResult<LagoVistaIconPublishResult>.FromError("The LagoVista icon image generator did not return image data.");
+                return InvokeResult<LagoVistaIconAssetPublishRequest>.FromError("The LagoVista icon image generator did not return image data.");
 
             var publishRequest = new LagoVistaIconAssetPublishRequest
             {
@@ -78,7 +78,15 @@ namespace LagoVista.MediaServices.Managers
                 Usage = generatedImage.Usage
             };
 
-            return await _assetPublisher.PublishAsync(publishRequest);
+            return InvokeResult<LagoVistaIconAssetPublishRequest>.Create(publishRequest);
+        }
+
+        public async Task<InvokeResult<LagoVistaIconPublishResult>> GenerateAsync(LagoVistaIconGenerationRequest request, EntityHeader org, EntityHeader user)
+        {
+            var prepared = await PrepareAsync(request, org, user);
+            if (!prepared.Successful)
+                return prepared.ToInvokeResult<LagoVistaIconPublishResult>();
+            return await _assetPublisher.PublishAsync(prepared.Result);
         }
 
         public async Task<InvokeResult<LagoVistaIconPublishResult>> PublishAsync(LagoVistaIconAssetPublishRequest publishRequest, EntityHeader org, EntityHeader user)

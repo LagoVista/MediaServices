@@ -11,10 +11,10 @@ namespace LagoVista.MediaServices.Interfaces
         IConnectionSettings MediaLibraryConnection { get; }
         IConnectionSettings MediaStorageConnection { get; }
         IConnectionSettings IconStorageConnection { get; }
+        string AuthorizedMcpStorageAccount { get; }
         string ImageSearchUri { get; }
         string ImageSearchClientId { get; }
         string ImageSearchClientSecret { get;  }        
-        string GoogleTextToSpeechAPIKey { get; }
 
         string HeyGenApiKey { get; }
         bool ShouldConsolidateCollections { get; }

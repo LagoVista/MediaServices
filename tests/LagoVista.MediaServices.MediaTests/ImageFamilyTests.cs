@@ -74,6 +74,32 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void ReusableStyleFieldsAreOptionalForLegacyFamilies()
+        {
+            var family = new ImageFamily();
+            Assert.IsNull(family.BrandVisualStandardsArtifact);
+            Assert.AreEqual(0, family.PinnedReferenceImages.Count);
+            Assert.IsFalse(family.UseNavigationIconLayout);
+            Assert.IsTrue(family.GetFormFields().Contains(nameof(ImageFamily.PinnedReferenceImages)));
+            Assert.IsTrue(family.GetFormFields().Contains(nameof(ImageFamily.BrandVisualStandardsArtifact)));
+            Assert.IsTrue(family.GetFormFields().Contains(nameof(ImageFamily.UseNavigationIconLayout)));
+        }
+
+        [TestMethod]
+        public void StyleReferencePinsResourceAndRevisionIndependentlyOfLegacyReferences()
+        {
+            var family = new ImageFamily { UseNavigationIconLayout = true };
+            var resource = new LagoVista.Core.Models.EntityHeader { Id = "RESOURCE1", Text = "Example" };
+            family.ReferenceImages.Add(resource);
+            family.PinnedReferenceImages.Add(new ImageFamilyReference { MediaResource = resource, RevisionId = "REVISION2" });
+
+            Assert.AreEqual("RESOURCE1", family.PinnedReferenceImages[0].MediaResource.Id);
+            Assert.AreEqual("REVISION2", family.PinnedReferenceImages[0].RevisionId);
+            Assert.AreEqual("RESOURCE1", family.ReferenceImages[0].Id);
+            Assert.IsTrue(family.UseNavigationIconLayout);
+        }
+
+        [TestMethod]
         public void ImageFamilyFormMetadataIncludesEditableGuidance()
         {
             var fields = new ImageFamily().GetFormFields();

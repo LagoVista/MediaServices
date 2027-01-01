@@ -38,13 +38,9 @@ namespace LagoVista.MediaServices.MediaTests
         {
             var factory = new Mock<IHttpClientFactory>();
             factory.Setup(client => client.CreateClient(It.IsAny<string>()))
-                .Returns(new HttpClient(new TestHandler(respond)));
-            var settings = new Mock<IMediaServicesConnectionSettings>();
-            settings.SetupGet(s => s.HeyGenApiKey).Returns("test-key");
-
-            return new HeyGenVideoService(factory.Object,
+                .Returns(() => new HttpClient(new TestHandler(respond)));
+            return new HeyGenVideoService(new FixtureHeyGenExecution(factory.Object),
                 new Mock<IAdminLogger>().Object,
-                settings.Object,
                 new Mock<ISecureStorage>().Object,
                 new Mock<ICacheProvider>().Object);
         }

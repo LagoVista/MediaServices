@@ -195,6 +195,18 @@ namespace LagoVista.MediaServices.Models.Resources
         public static string ImageFamily_RenderingGuidance { get { return GetResourceString("ImageFamily_RenderingGuidance"); } }
 //Resources:MediaServicesResources:ImageFamily_RenderingGuidance_Help
         public static string ImageFamily_RenderingGuidance_Help { get { return GetResourceString("ImageFamily_RenderingGuidance_Help"); } }
+//Resources:MediaServicesResources:ImageFamily_BrandVisualStandardsArtifact
+        public static string ImageFamily_BrandVisualStandardsArtifact { get { return GetResourceString("ImageFamily_BrandVisualStandardsArtifact"); } }
+//Resources:MediaServicesResources:ImageFamily_PinnedReferenceImages
+        public static string ImageFamily_PinnedReferenceImages { get { return GetResourceString("ImageFamily_PinnedReferenceImages"); } }
+//Resources:MediaServicesResources:ImageFamily_UseNavigationIconLayout
+        public static string ImageFamily_UseNavigationIconLayout { get { return GetResourceString("ImageFamily_UseNavigationIconLayout"); } }
+//Resources:MediaServicesResources:ImageFamilyReference_Title
+        public static string ImageFamilyReference_Title { get { return GetResourceString("ImageFamilyReference_Title"); } }
+//Resources:MediaServicesResources:ImageFamilyReference_MediaResource
+        public static string ImageFamilyReference_MediaResource { get { return GetResourceString("ImageFamilyReference_MediaResource"); } }
+//Resources:MediaServicesResources:ImageFamilyReference_RevisionId
+        public static string ImageFamilyReference_RevisionId { get { return GetResourceString("ImageFamilyReference_RevisionId"); } }
 //Resources:MediaServicesResources:ImageFamily_ReferenceImages
         public static string ImageFamily_ReferenceImages { get { return GetResourceString("ImageFamily_ReferenceImages"); } }
 //Resources:MediaServicesResources:ImageFamily_ReferenceImages_Help
@@ -835,6 +847,12 @@ namespace LagoVista.MediaServices.Models.Resources
             public const string ImageFamily_PaletteGuidance_Help = "ImageFamily_PaletteGuidance_Help";
             public const string ImageFamily_RenderingGuidance = "ImageFamily_RenderingGuidance";
             public const string ImageFamily_RenderingGuidance_Help = "ImageFamily_RenderingGuidance_Help";
+            public const string ImageFamily_BrandVisualStandardsArtifact = "ImageFamily_BrandVisualStandardsArtifact";
+            public const string ImageFamily_PinnedReferenceImages = "ImageFamily_PinnedReferenceImages";
+            public const string ImageFamily_UseNavigationIconLayout = "ImageFamily_UseNavigationIconLayout";
+            public const string ImageFamilyReference_Title = "ImageFamilyReference_Title";
+            public const string ImageFamilyReference_MediaResource = "ImageFamilyReference_MediaResource";
+            public const string ImageFamilyReference_RevisionId = "ImageFamilyReference_RevisionId";
             public const string ImageFamily_ReferenceImages = "ImageFamily_ReferenceImages";
             public const string ImageFamily_ReferenceImages_Help = "ImageFamily_ReferenceImages_Help";
             public const string ImageFamily_StyleGuidance = "ImageFamily_StyleGuidance";

@@ -13,13 +13,13 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public IConnectionSettings IconStorageConnection { get; }
 
+        public string AuthorizedMcpStorageAccount { get; }
+
         public string ImageSearchUri { get; }
 
         public string ImageSearchClientId { get; }
 
         public string ImageSearchClientSecret { get; }
-
-        public string GoogleTextToSpeechAPIKey { get; }
 
         public bool ShouldConsolidateCollections { get; }
 
@@ -33,17 +33,16 @@ namespace LagoVista.MediaServices.CloudRepos
             var iconStorageSection = configuration.GetSection("IconStorageConnection");
             IconStorageConnection = new ConnectionSettings()
             {
-                AccountId = configuration.Require("AccountId"),
-                AccessKey = configuration.Require("AccessKey"),
+                AccountId = iconStorageSection.Require("AccountId"),
+                AccessKey = iconStorageSection.Require("AccessKey"),
             };
+
+            AuthorizedMcpStorageAccount = configuration.GetSection("SemanticIcons").Optional("AuthorizedMcpStorageAccount");
 
             var imageSearchSection = configuration.GetSection("ImageSearch");
             ImageSearchUri = imageSearchSection.Require("Uri");
             ImageSearchClientId = imageSearchSection.Require("ClientId");
             ImageSearchClientSecret = imageSearchSection.Require("Secret");
-
-            var tts = configuration.GetSection("GoogleApiKeys");
-            GoogleTextToSpeechAPIKey = tts.Require("TextToSpeech");
 
             var heyGen = configuration.GetSection("HeyGen");
             HeyGenApiKey = configuration.Require("ApiKey");

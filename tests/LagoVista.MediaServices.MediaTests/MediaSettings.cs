@@ -53,11 +53,10 @@ namespace LagoVista.MediaServices.MediaTests
 
         public string ImageSearchUri => "https://https://api.openverse.org";
 
-        public string GoogleTextToSpeechAPIKey { get; }
-
         public string HeyGenApiKey { get; }
 
 
         public IConnectionSettings IconStorageConnection { get; set; }
+        public string AuthorizedMcpStorageAccount { get; set; }
     }
 }

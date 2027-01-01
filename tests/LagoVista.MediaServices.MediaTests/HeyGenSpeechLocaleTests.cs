@@ -35,16 +35,14 @@ namespace LagoVista.MediaServices.MediaTests
         {
             var factory = new Mock<IHttpClientFactory>();
             factory.Setup(client => client.CreateClient(It.IsAny<string>()))
-                .Returns(new HttpClient(new TestHandler(async request =>
+                .Returns(() => new HttpClient(new TestHandler(async request =>
                 {
                     Assert.AreEqual("/v3/voices/speech", request.RequestUri.AbsolutePath);
                     requests.Add(JsonConvert.DeserializeObject<HeyGenSpeechPreviewApiRequest>(await request.Content.ReadAsStringAsync()));
                     return respond(requests.Count);
                 })));
-            var settings = new Mock<IMediaServicesConnectionSettings>();
-            settings.SetupGet(s => s.HeyGenApiKey).Returns("test-key");
-            return new HeyGenVideoService(factory.Object, new Mock<IAdminLogger>().Object,
-                settings.Object, new Mock<ISecureStorage>().Object, new Mock<ICacheProvider>().Object);
+            return new HeyGenVideoService(new FixtureHeyGenExecution(factory.Object), new Mock<IAdminLogger>().Object,
+                new Mock<ISecureStorage>().Object, new Mock<ICacheProvider>().Object);
         }
 
         private static HttpResponseMessage Response(HttpStatusCode status, string body)

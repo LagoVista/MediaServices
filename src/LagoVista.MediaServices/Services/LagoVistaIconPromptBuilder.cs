@@ -44,7 +44,7 @@ namespace LagoVista.MediaServices.Services
             prompt.AppendLine("- Transparent outer background");
             prompt.AppendLine("- Centered on a square canvas");
             prompt.AppendLine($"- Designed to read clearly at {profile.MinimumSupportedSize}x{profile.MinimumSupportedSize} and above");
-            prompt.AppendLine("- Use white interior shapes or negative-space details when helpful for clarity");
+            prompt.AppendLine("- Keep all interior shapes solid. Fill enclosed spaces and symbols with opaque white (#FFFFFF, alpha 255), never transparent holes.");
             prompt.AppendLine("- The icon should feel like part of a consistent product icon family");
             prompt.AppendLine();
             prompt.AppendLine("Background rules:");
@@ -77,7 +77,7 @@ namespace LagoVista.MediaServices.Services
             prompt.AppendLine($"Use 2 to {profile.MaxColors} colors maximum.");
             prompt.AppendLine($"Use {profile.DominantColor} as the dominant color unless there is a clear semantic reason not to.");
             prompt.AppendLine("Use one accent color when possible.");
-            prompt.AppendLine("Use #FFFFFF for interior contrast, cutout-style details, or simple dividing shapes.");
+            prompt.AppendLine("Use opaque #FFFFFF for interior details and dividing shapes. Only the exterior is transparent. Antialias the outer contour.");
             prompt.AppendLine("Do not invent new colors.");
             prompt.AppendLine();
             prompt.AppendLine("Subject:");

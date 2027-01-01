@@ -171,25 +171,15 @@ namespace LagoVista.MediaServices.Managers
             if (!masterResult.Successful)
                 return masterResult.ToInvokeResult<VideoAssemblyPreparationResult>();
 
-            var resolveResult = await ResolveReferencedBlocksAsync(effectiveComposition, org, user, cancellationToken);
+            var snapshots = new List<AssemblyBlockSnapshot>();
+            PreserveCustomBlocks(effectiveComposition, composition);
+            var resolveResult = await ResolveReferencedBlocksAsync(effectiveComposition, org, user, cancellationToken, snapshots);
             if (!resolveResult.Successful)
             {
                 return resolveResult.ToInvokeResult<VideoAssemblyPreparationResult>();
             }
 
-            if (effectiveComposition.SourceCompositionTemplateVersion == composition.SourceCompositionTemplateVersion)
-            {
-                PreserveSavedLabelLayout(effectiveComposition, composition);
-                foreach (var block in effectiveComposition.Blocks.Where(b => b.Type == VideoCompositionBlockType.Video))
-                {
-                    var original = composition.Blocks.FirstOrDefault(b => b.Id == block.Id);
-                    if (original?.PresenterAutoFit.HasValue == true)
-                        TrexelVideoCompositionTemplateRefresh.CopyPresenterLayout(block, original);
-                    else if (original?.ShowAiGeneratedCharacter.HasValue == true)
-                        block.ShowAiGeneratedCharacter = original.ShowAiGeneratedCharacter;
-                }
-            }
-
+            // Linked layout comes entirely from the resolved block.
             effectiveComposition.CollectTemplateFields();
 
             if (TrexelVideoDisclosurePolicy.AppliesTo(effectiveComposition) &&
@@ -310,6 +300,7 @@ namespace LagoVista.MediaServices.Managers
             var validationComposition = JsonConvert.DeserializeObject<VideoComposition>(JsonConvert.SerializeObject(effectiveComposition));
             foreach (var block in validationComposition.Blocks)
             {
+                block.MediaResource = ResolveSlideSource(effectiveComposition, block);
                 block.SourceBlockTemplate = null;
                 block.CompositionLabels = (block.CompositionLabels ?? new List<VideoCompositionTextLabel>()).Where(label => label != null).ToList();
                 foreach (var label in block.CompositionLabels)
@@ -414,6 +405,12 @@ namespace LagoVista.MediaServices.Managers
                 composition.OutputMediaLibrary = outputMediaResource.MediaLibrary;
             }
 
+            string productionCode;
+            do
+            {
+                productionCode = "AT-" + Guid.NewGuid().ToString("N").Substring(0, 6).ToUpperInvariant();
+            } while (await _videoCompositionRepo.ProductionCodeInUseAsync(productionCode, org.Id));
+            request.ProductionCode = productionCode;
             var pendingRevision = PreparePendingRevision(outputMediaResource, user);
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY VIDEO DESTINATION CREATING] CompositionId={composition.Id}, MediaResourceId={outputMediaResource.Id}, StorageReferenceName={pendingRevision.StorageReferenceName}");
             var videoDestinationResult = await _videoProcessorStorageUrlService.CreateWriteDestinationAsync(org.Id, pendingRevision.StorageReferenceName, "video/mp4", VideoProcessorStorageUrlScope.Internal, cancellationToken);
@@ -537,7 +534,7 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyState.EngineeringOperationId = operationId;
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
-            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken);
+            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken, pendingRevision.Id, snapshots, productionCode);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
             composition.AssemblyState.PercentComplete = 5;
@@ -1058,21 +1055,18 @@ namespace LagoVista.MediaServices.Managers
             return String.IsNullOrWhiteSpace(error) ? InvokeResult.Success : InvokeResult.FromError(error);
         }
 
-        // A same-version assembly renders the saved authoring revision, not older label geometry
-        // from a referenced template. A new master version still intentionally applies its design.
-        private static void PreserveSavedLabelLayout(VideoComposition effective, VideoComposition saved)
+        private static void PreserveCustomBlocks(VideoComposition effective, VideoComposition saved)
         {
-            foreach (var block in effective.Blocks.Where(b => b.Role == VideoCompositionBlockRole.Intro ||
-                b.Role == VideoCompositionBlockRole.CallToAction))
+            foreach (var custom in saved.Blocks.Where(b => b?.CustomizedFromTemplate?.Id != null && b.SourceBlockTemplate == null))
             {
-                var original = saved.Blocks.FirstOrDefault(b => b.Id == block.Id);
-                if (original?.CompositionLabels?.Count > 0)
-                    block.CompositionLabels = JsonConvert.DeserializeObject<List<VideoCompositionTextLabel>>(
-                        JsonConvert.SerializeObject(original.CompositionLabels));
+                var index = effective.Blocks.FindIndex(b => b.Id == custom.Id);
+                if (index >= 0)
+                    effective.Blocks[index] = JsonConvert.DeserializeObject<VideoCompositionBlock>(JsonConvert.SerializeObject(custom));
             }
         }
 
-        private async Task<InvokeResult> ResolveReferencedBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
+
+        private async Task<InvokeResult> ResolveReferencedBlocksAsync(VideoComposition composition, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, List<AssemblyBlockSnapshot> snapshots)
         {
             var result = new InvokeResult();
             var resolvedBlocks = new List<VideoCompositionBlock>();
@@ -1089,6 +1083,7 @@ namespace LagoVista.MediaServices.Managers
                 if (block.SourceBlockTemplate == null || String.IsNullOrWhiteSpace(block.SourceBlockTemplate.Id))
                 {
                     resolvedBlocks.Add(block);
+                    snapshots.Add(new AssemblyBlockSnapshot { BlockId = block.Id });
                     continue;
                 }
 
@@ -1107,12 +1102,18 @@ namespace LagoVista.MediaServices.Managers
                     continue;
                 }
 
+                snapshots.Add(new AssemblyBlockSnapshot
+                {
+                    BlockId = block.Id, TemplateId = template.Id, TemplateName = template.Name,
+                    TemplateRevision = template.Revision.ToString(), TemplateHash = template.Sha256Hex
+                });
                 var resolved = JsonConvert.DeserializeObject<VideoCompositionBlock>(JsonConvert.SerializeObject(template.Block));
                 resolved.Id = block.Id;
                 resolved.Key = block.Key;
                 resolved.SortOrder = block.SortOrder;
                 resolved.SourceBlockTemplate = block.SourceBlockTemplate;
                 resolved.Role = block.Role;
+                if (block.AudioMediaResource?.Id != null) resolved.AudioMediaResource = block.AudioMediaResource;
                 if (block.Role == VideoCompositionBlockRole.Content || (block.Type == VideoCompositionBlockType.Video &&
                     block.PresenterAutoFit.HasValue && !String.IsNullOrWhiteSpace(block.MediaResource?.Id)))
                 {
@@ -1125,6 +1126,8 @@ namespace LagoVista.MediaServices.Managers
                         resolved.DurationSeconds = block.DurationSeconds;
                     if (block.Type == VideoCompositionBlockType.Video)
                         TrexelVideoCompositionTemplateRefresh.PreservePresenterTimeline(resolved, block);
+                    // A linked block's cached background must never override the current template.
+                    resolved.BackgroundMediaResource = template.Block.BackgroundMediaResource;
                 }
 
                 if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
@@ -1138,6 +1141,15 @@ namespace LagoVista.MediaServices.Managers
             return result;
         }
 
+        // Image slides render their backing image as the primary source. Video
+        // blocks retain the presenter as source and resolve a separate backdrop.
+        private static EntityHeader ResolveSlideSource(VideoComposition composition, VideoCompositionBlock block)
+        {
+            if (block.Type == VideoCompositionBlockType.Video) return block.MediaResource;
+            if (!String.IsNullOrWhiteSpace(block.BackgroundMediaResource?.Id)) return block.BackgroundMediaResource;
+            return !String.IsNullOrWhiteSpace(block.MediaResource?.Id) ? block.MediaResource : composition.BackgroundMediaResource;
+        }
+
         private static EntityHeader ResolveBlockBackground(VideoComposition composition, VideoCompositionBlock block, MediaResource sourceMedia)
         {
             if (block.Type != VideoCompositionBlockType.Video) return null;
@@ -1145,7 +1157,7 @@ namespace LagoVista.MediaServices.Managers
 
             // A standalone scene video is itself the background. Only presenter scenes
             // (including existing explicitly positioned sources) inherit the composition background.
-            if (sourceMedia == null ||
+            if (!String.IsNullOrWhiteSpace(block.SourceBlockTemplate?.Id) || sourceMedia == null ||
                 block.Role == VideoCompositionBlockRole.Content ||
                 String.Equals(sourceMedia.SourceEntityType, nameof(VideoProduction), StringComparison.OrdinalIgnoreCase) ||
                 block.PresenterScale != 1.0 || block.PresenterPositionX != 0.5 || block.PresenterPositionY != 0.5)
@@ -1165,14 +1177,15 @@ namespace LagoVista.MediaServices.Managers
 
                 VideoAssemblySource source = null;
                 MediaResource sourceMedia = null;
-                var hasSource = block.MediaResource != null && !String.IsNullOrWhiteSpace(block.MediaResource.Id);
+                var slideSource = ResolveSlideSource(composition, block);
+                var hasSource = slideSource != null && !String.IsNullOrWhiteSpace(slideSource.Id);
 
                 if (hasSource)
                 {
-                    var mediaResource = await _mediaServicesManager.GetMediaResourceRecordAsync(block.MediaResource.Id, org, user);
+                    var mediaResource = await _mediaServicesManager.GetMediaResourceRecordAsync(slideSource.Id, org, user);
                     if (mediaResource == null)
                     {
-                        return InvokeResult<List<VideoAssemblyBlock>>.FromError($"Could not find media resource '{block.MediaResource.Id}' for block '{block.Key}'.");
+                        return InvokeResult<List<VideoAssemblyBlock>>.FromError($"Could not find media resource '{slideSource.Id}' for block '{block.Key}'.");
                     }
 
                     if (mediaResource.Status?.Value != MediaResourceStatus.Ready)
@@ -1518,16 +1531,59 @@ namespace LagoVista.MediaServices.Managers
             return pendingRevision;
         }
 
+        // Lato advance widths in thousandths of an em, printable ASCII starting at space.
+        private static readonly int[] RegularWidths = { 193,343,397,580,580,786,703,230,300,300,400,580,212,347,212,373,580,580,580,580,580,580,580,580,580,580,252,252,580,580,580,398,822,680,647,685,753,581,566,734,756,307,444,681,514,920,756,798,611,798,644,530,590,730,680,1019,643,629,624,300,375,300,580,394,307,507,559,467,559,524,337,511,556,256,254,524,256,821,556,556,552,559,403,434,373,556,512,766,504,512,462,300,300,300,580 };
+        private static readonly int[] BoldWidths = { 193,360,422,580,580,803,714,238,300,300,400,580,225,359,225,387,580,580,580,580,580,580,580,580,580,580,265,265,580,580,580,420,822,710,652,670,748,572,562,723,756,314,437,698,517,930,756,800,625,800,655,536,595,728,710,1046,679,654,617,300,390,300,580,394,319,524,570,477,570,534,350,518,568,271,269,552,271,842,568,568,566,570,408,437,387,568,534,791,540,534,470,300,300,300,580 };
+
+        private static (string Text, int Size) FitBoundText(VideoCompositionTextLabel label, string text)
+        {
+            if (String.IsNullOrWhiteSpace(text) || !(label.MaxWidth > 0) ||
+                !(label.MinimumFontSize > 0 || label.MaximumLines > 0 || label.MaximumTextHeight > 0))
+                return (text, label.FontSize);
+            var widths = label.Bold ? BoldWidths : RegularWidths;
+            var floor = Math.Min(label.FontSize, Math.Max(8, label.MinimumFontSize ?? (int)Math.Ceiling(label.FontSize * .6)));
+            for (var size = label.FontSize; size >= floor; size--)
+            {
+                var lines = new List<string>();
+                bool fits = true;
+                foreach (var paragraph in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+                {
+                    var line = "";
+                    var length = 0;
+                    foreach (var word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var advance = word.Sum(c => c >= 32 && c <= 126 ? widths[c - 32] : 1000);
+                        if (length > 0 && (length + widths[0] + advance) * (double)size > label.MaxWidth.Value * 1000.0)
+                        {
+                            lines.Add(line);
+                            line = "";
+                            length = 0;
+                        }
+                        if (length > 0) { line += " "; length += widths[0]; }
+                        line += word;
+                        length += advance;
+                        if (length * (double)size > label.MaxWidth.Value * 1000.0) fits = false;
+                    }
+                    lines.Add(line);
+                }
+                if (size == floor || (fits && (!(label.MaximumLines > 0) || lines.Count <= label.MaximumLines.Value)
+                    && (!(label.MaximumTextHeight > 0) || lines.Count * size * 1.1 <= label.MaximumTextHeight.Value)))
+                    return (String.Join("\n", lines), size);
+            }
+            return (text, label.FontSize);
+        }
+
         private static VideoAssemblyTextLabel CreateAssemblyLabel(VideoComposition composition, VideoCompositionTextLabel label)
         {
             if (label == null) return null;
+            var fit = FitBoundText(label, ResolveCompositionLabelText(composition, label));
             return new VideoAssemblyTextLabel
             {
-                Text = ResolveCompositionLabelText(composition, label),
+                Text = fit.Text,
                 BulletIconKey = label.BulletIconKey,
                 X = label.X,
                 Y = label.Y,
-                FontSize = label.FontSize,
+                FontSize = fit.Size,
                 Bold = label.Bold,
                 Color = label.Color,
                 Effect = label.Effect == VideoCompositionTextEffect.DropShadow
@@ -1603,7 +1659,7 @@ namespace LagoVista.MediaServices.Managers
             return $"{mediaResourceId}-thumbnail.jpg";
         }
 
-        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken)
+        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken, string revisionId = null, List<AssemblyBlockSnapshot> snapshots = null, string productionCode = null)
         {
             if (operationId == null) return;
             await _operationJournal.StartAsync(composition.OwnerOrganization.Id, composition.Id, operationId, kind, cancellationToken);
@@ -1616,7 +1672,13 @@ namespace LagoVista.MediaServices.Managers
                 Kind = kind,
                 RequestedUtc = UtcTimestamp.Now.Value,
                 MediaResourceId = mediaResourceId,
-                BlockCount = kind == "publish" ? 0 : composition.Blocks?.Count ?? 0
+                RevisionId = revisionId,
+                TemplateId = kind == "assemble" ? composition.ExecutionTemplateId : null,
+                TemplateName = kind == "assemble" ? composition.SourceCompositionTemplate?.Text : null,
+                TemplateVersion = kind == "assemble" ? composition.ExecutionTemplateVersion : null,
+                BlockSnapshots = snapshots,
+                ProductionCode = productionCode,
+                BlockCount = snapshots?.Count ?? 0
             });
         }
 

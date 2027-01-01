@@ -41,6 +41,7 @@ namespace LagoVista.MediaServices.Managers
         private readonly IMediaServicesManager _mediaServicesManager;
         private readonly IVideoMediaImportManager _videoMediaImportManager;
         private readonly IBillingEventRecorder _billingEventRecorder;
+        private readonly IUsageCostReconciler _usageCostReconciler;
 
         private static readonly HttpClient PreviewAudioHttpClient = new HttpClient();
         private static readonly TimeSpan VimeoStatusPollingInterval = TimeSpan.FromSeconds(20);
@@ -51,12 +52,13 @@ namespace LagoVista.MediaServices.Managers
         private readonly ILogger _logger;
 
 
-        public VideoProductionManager(IVideoProductionRepo repo, IVideoAvatarManager videoAvatarManager, IHeyGenVideoService heyGenVideoService, IVimeoVideoService vimeoVideoService, IMediaServicesRepo mediaRepo, IMediaServicesManager mediaServicesManager, IVideoMediaImportManager videoMediaImportManager, IOrganizationLoaderRepo organizationLoaderRepo, ISecureStorage secureStorage, ICacheProvider cacheProvider, ICoreAppServices coreAppServices, IBillingEventRecorder billingEventRecorder) : base(coreAppServices)
+        public VideoProductionManager(IVideoProductionRepo repo, IVideoAvatarManager videoAvatarManager, IHeyGenVideoService heyGenVideoService, IVimeoVideoService vimeoVideoService, IMediaServicesRepo mediaRepo, IMediaServicesManager mediaServicesManager, IVideoMediaImportManager videoMediaImportManager, IOrganizationLoaderRepo organizationLoaderRepo, ISecureStorage secureStorage, ICacheProvider cacheProvider, ICoreAppServices coreAppServices, IBillingEventRecorder billingEventRecorder, IUsageCostReconciler usageCostReconciler) : base(coreAppServices)
         {
             _repo = repo ?? throw new NullReferenceException(nameof(repo));
             _videoAvatarManager = videoAvatarManager ?? throw new NullReferenceException(nameof(videoAvatarManager));
             _heyGenVideoService = heyGenVideoService ?? throw new NullReferenceException(nameof(heyGenVideoService));
             _billingEventRecorder = billingEventRecorder ?? throw new NullReferenceException(nameof(billingEventRecorder));
+            _usageCostReconciler = usageCostReconciler ?? throw new ArgumentNullException(nameof(usageCostReconciler));
             _vimeoVideoService = vimeoVideoService ?? throw new NullReferenceException(nameof(vimeoVideoService));
             _organizationLoaderRepo = organizationLoaderRepo ?? throw new NullReferenceException(nameof(organizationLoaderRepo));
             _secureStorage = secureStorage ?? throw new NullReferenceException(nameof(secureStorage));
@@ -802,7 +804,7 @@ namespace LagoVista.MediaServices.Managers
             if (previewResult.Result.DurationSeconds.HasValue && previewResult.Result.DurationSeconds.Value > 0)
             {
                 _logger.Trace($"{this.Tag()} - HeyGen preview audio for Video Production {{production.Name}}, duration: {{previewResult.Result.DurationSeconds.Value}}");
-                billingEventId = await _billingEventRecorder.RecordUsageAsync(BillingEventType.AudioGeneration, previewResult.Result.DurationSeconds.Value, $"HeyGen preview audio for Video Production {production.Name}, duration: {previewResult.Result.DurationSeconds.Value}", production.OwnerOrganization, production.LastUpdatedBy);
+                billingEventId = await _billingEventRecorder.RecordUsageAsync(BillingEventType.AudioGeneration, previewResult.Result.DurationSeconds.Value, BillingUsageContext.ForIntelligence(previewResult.Result.BillingProductId, $"HeyGen preview audio for Video Production {production.Name}, duration: {previewResult.Result.DurationSeconds.Value}", production.OwnerOrganization, production.LastUpdatedBy, $"heygen-audio:{production.OwnerOrganization.Id}:{production.Id}:{currentRevision.Id}".ToLowerInvariant()));
             }
 
             currentRevision.AudioGenerationReceipt = new AudioGenerationReceipt
@@ -1090,6 +1092,7 @@ namespace LagoVista.MediaServices.Managers
                 PreviewAudioRevisionId = production.PreviewAudioRevisionId,
                 ProviderAudioAssetId = audioAssetResult.Result,
                 QualityAtSubmission = production.Quality,
+                BillingProductId = submitResult.Result.BillingProductId,
                 BillingRequired = true,
                 Status = EntityHeader<VideoProductionStatus>.Create(VideoProductionStatus.Submitted),
                 InputSha256 = production.ExecutionInputSha256 ?? production.CurrentInputSha256,
@@ -1671,8 +1674,8 @@ namespace LagoVista.MediaServices.Managers
                     : ", HeyGen charge: pending";
                 var billingEventId = await _billingEventRecorder.RecordUsageAsync(
                     billingEventType, duration,
-                    $"HeyGen video generation {production.Name}, provider video: {run.ProviderVideoId}, duration: {duration} seconds{providerChargeNote}",
-                    production.OwnerOrganization, production.LastUpdatedBy, key);
+                    BillingUsageContext.ForIntelligence(run.BillingProductId, $"HeyGen video generation {production.Name}, provider video: {run.ProviderVideoId}, duration: {duration} seconds{providerChargeNote}",
+                    production.OwnerOrganization, production.LastUpdatedBy, key));
                 run.BillingEventId = billingEventId.ToString();
                 production.VideoGenerationBillingEventId = run.BillingEventId;
             }
@@ -1741,7 +1744,8 @@ namespace LagoVista.MediaServices.Managers
                             {
                                 run.ProviderChargeAmount = charge.Amount;
                                 run.ProviderChargeUnit = charge.Unit;
-                                run.ProviderChargeUsd = charge.AmountUsd;
+                                if (charge.AmountUsd.HasValue)
+                                    run.ProviderChargeUsd = charge.AmountUsd;
                             }
 
                             if (String.Equals(charge.JobStatus, "completed", StringComparison.OrdinalIgnoreCase) &&
@@ -1804,14 +1808,51 @@ namespace LagoVista.MediaServices.Managers
                 }
 
                 RecalculateProductionCosts(production);
+                // Keep provider evidence and event identities even if the asynchronous
+                // billing consumer has not delivered the original usage event yet.
                 await _repo.UpdateVideoProductionAsync(production);
                 await PublishVideoProductionUpdatedAsync(production);
+                if (!await ReconcileOriginalBillingCostsAsync(production, org, user, cancellationToken))
+                    return InvokeResult<VideoProduction>.FromError("One or more original HeyGen billing events or historical rates could not be reconciled; inspect billing diagnostics using their event IDs and retry cost reconciliation without submitting another render.");
                 return InvokeResult<VideoProduction>.Create(production);
             }
             finally
             {
                 await _cacheProvider.ReleaseLockAsync(lockKey, lockToken);
             }
+        }
+
+        private static DateTime? BillingTimestamp(string value) =>
+            DateTime.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out var timestamp) ? timestamp : (DateTime?)null;
+
+        private async Task<bool> ReconcileOriginalBillingCostsAsync(VideoProduction production, EntityHeader org, EntityHeader user, CancellationToken cancellationToken)
+        {
+            var reconciled = true;
+            if (!String.IsNullOrWhiteSpace(production.PreviewAudioBillingEventId) &&
+                !String.IsNullOrWhiteSpace(production.PreviewAudioRevisionId))
+            {
+                var key = $"heygen-audio:{org.Id}:{production.Id}:{production.PreviewAudioRevisionId}".ToLowerInvariant();
+                if (!Guid.TryParse(production.PreviewAudioBillingEventId, out var eventId) ||
+                    !await _usageCostReconciler.ReconcileAsync(eventId, key, BillingEventType.AudioGeneration.ToString(), null, org, user, BillingTimestamp(production.PreviewAudioGeneratedUtc)))
+                    reconciled = false;
+            }
+
+            foreach (var run in production.Runs.Where(item => item != null && !String.IsNullOrWhiteSpace(item.BillingEventId)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var quality = run.QualityAtSubmission?.Value ?? production.Quality?.Value ?? VideoProductionQuality.Standard;
+                var eventType = quality == VideoProductionQuality.Standard
+                    ? BillingEventType.VideoGenerationStandard
+                    : BillingEventType.VideoGenerationPremium;
+                var key = $"heygen-video-generation:{org.Id}:{production.Id}:{run.ProviderVideoId}".ToLowerInvariant();
+                if (!Guid.TryParse(run.BillingEventId, out var eventId) ||
+                    !await _usageCostReconciler.ReconcileAsync(eventId, key, eventType.ToString(), run.ProviderChargeUsd, org, user, BillingTimestamp(run.CompletedUtc ?? production.CompletedUtc)))
+                    reconciled = false;
+            }
+
+            return reconciled;
         }
 
         /// <summary>Operator-triggered best-effort backfill. Missing old charges do not stop the batch.</summary>
@@ -2091,6 +2132,7 @@ namespace LagoVista.MediaServices.Managers
 
             return new HeyGenVideoRequest
             {
+                PremiumProvider = (production.Quality?.Value ?? VideoProductionQuality.Standard) != VideoProductionQuality.Standard,
                 Type = "avatar",
                 AvatarId = production.ProviderAvatarId,
                 AudioAssetId = audioAssetId,

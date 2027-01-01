@@ -22,7 +22,7 @@ namespace LagoVista.VideoAssembly
         public string CallbackBaseUrl { get; set; }
         public int CallbackMaxAttempts { get; set; } = 3;
         public int CallbackRetryDelaySeconds { get; set; } = 2;
-        public string FontFamily { get; set; } = "Manrope";
+        public string FontFamily { get; set; } = "Lato";
         public string FontDirectory { get; set; }
         public int TusChunkSizeBytes { get; set; } = 16777216;
     }

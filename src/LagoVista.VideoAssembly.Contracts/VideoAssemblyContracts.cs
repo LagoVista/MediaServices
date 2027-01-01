@@ -86,6 +86,10 @@ namespace LagoVista.VideoAssembly.Contracts
 
     public sealed class VideoAssemblyRequest
     {
+        public string ProductionCode { get; set; }
+        public string WorkerStartedUtc { get; set; }
+        public string ProcessorVersion { get; set; }
+        public string WorkerInstance { get; set; }
         public string EngineeringOperationId { get; set; }
         public string Version { get; set; } = VideoAssemblyContractVersions.Current;
         public VideoProcessorJobType JobType { get; set; } = VideoProcessorJobType.VideoAssembly;
@@ -308,6 +312,9 @@ namespace LagoVista.VideoAssembly.Contracts
 
     public sealed class VideoProcessorJobCallback
     {
+        public string WorkerStartedUtc { get; set; }
+        public string ProcessorVersion { get; set; }
+        public string WorkerInstance { get; set; }
         public string EngineeringOperationId { get; set; }
         public VideoAssemblyBlockMilestone BlockMilestone { get; set; }
         public string Version { get; set; } = VideoAssemblyContractVersions.Current;

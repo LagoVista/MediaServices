@@ -21,7 +21,7 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public Task UpdateImageFamilyAsync(ImageFamily imageFamily)
         {
-            return UpsertDocumentAsync(imageFamily);
+            return UpsertDocumentAsync(imageFamily, checkEtag: true);
         }
 
         public Task DeleteImageFamilyAsync(string id)
