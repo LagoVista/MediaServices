@@ -50,9 +50,9 @@ namespace LagoVista.MediaServices.CloudRepos
             if (_catalog != null && (normalizedEntityType == "VirtualTeamMember" || normalizedEntityType == "BusinessCapability"))
             {
                 var entities = await _catalog.ListAsync(normalizedEntityType, normalizedOrgId);
-                var items = entities.Where(e => e.OwnerOrganization?.Id == normalizedOrgId).OrderBy(e => e.Name)
+                var items = entities.Where(e => e.OwnerOrganization?.Id == normalizedOrgId && e.IsDeleted != true).OrderBy(e => e.Name)
                     .Select(e => new EntityVideoCompositionSummary {
-                        Id = e.Id, Name = e.Name, Key = e.Key, EntityType = normalizedEntityType,
+                        Id = e.Id, Name = e.Name, Key = e.Key, EntityType = normalizedEntityType, IsDraft = e.IsDraft,
                         VideoCompositionInfo = ((IVideoCompositionSource)e).VideoCompositionInfo,
                         PortraitIntroVideoUrl = e.GetType().GetProperty("PortraitIntroVideoUrl")?.GetValue(e) as string,
                         LandscapeIntroVideoUrl = e.GetType().GetProperty("LandscapeIntroVideoUrl")?.GetValue(e) as string
@@ -60,12 +60,13 @@ namespace LagoVista.MediaServices.CloudRepos
                 return ListResponse<EntityVideoCompositionSummary>.Create(request, items);
             }
             var documents = await _storageClient.QueryAsync<EntityVideoCompositionDocument>(document => document.EntityType == normalizedEntityType && document.OwnerOrganization.Id == normalizedOrgId);
-            var summaries = documents.Select(document => new EntityVideoCompositionSummary
+            var summaries = documents.Where(document => document.IsDeleted != true).Select(document => new EntityVideoCompositionSummary
             {
                 Id = document.Id,
                 Name = document.Name,
                 Key = document.Key,
                 EntityType = document.EntityType,
+                IsDraft = document.IsDraft,
                 PortraitIntroVideoUrl = document.PortraitIntroVideoUrl,
                 LandscapeIntroVideoUrl = document.LandscapeIntroVideoUrl,
                 VideoCompositionInfo = document.VideoCompositionInfo

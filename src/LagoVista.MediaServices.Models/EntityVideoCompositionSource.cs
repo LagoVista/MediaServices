@@ -147,6 +147,8 @@ namespace LagoVista.MediaServices.Models
 
         public string EntityType { get; set; }
 
+        public bool IsDraft { get; set; }
+
         public EntityVideoCompositionInfo VideoCompositionInfo { get; set; }
 
         public int DeliverableCount =>
