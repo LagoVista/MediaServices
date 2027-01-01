@@ -535,7 +535,7 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyState.EngineeringOperationId = operationId;
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
-            await StartOperationAsync(composition, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken, pendingRevision.Id, snapshots, productionCode);
+            await StartOperationAsync(composition, org.Id, requestId, attemptId, operationId, "assemble", outputMediaResource.Id, cancellationToken, pendingRevision.Id, snapshots, productionCode);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
             composition.AssemblyState.PercentComplete = 5;
@@ -830,7 +830,7 @@ namespace LagoVista.MediaServices.Managers
             composition.AssemblyState.RequestId = requestId;
             composition.AssemblyState.AttemptId = attemptId;
             composition.CapturePublicationTemplate();
-            await StartOperationAsync(composition, requestId, attemptId, operationId, "publish", publishedMediaResource.Id, cancellationToken);
+            await StartOperationAsync(composition, org.Id, requestId, attemptId, operationId, "publish", publishedMediaResource.Id, cancellationToken);
             composition.AssemblyState.ContractVersion = request.Version;
             composition.AssemblyState.Stage = VideoCompositionAssemblyStage.Queued;
             composition.AssemblyState.PercentComplete = 5;
@@ -1652,10 +1652,10 @@ namespace LagoVista.MediaServices.Managers
             return $"{mediaResourceId}-thumbnail.jpg";
         }
 
-        private async Task StartOperationAsync(VideoComposition composition, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken, string revisionId = null, List<AssemblyBlockSnapshot> snapshots = null, string productionCode = null)
+        private async Task StartOperationAsync(VideoComposition composition, string organizationId, string requestId, string attemptId, string operationId, string kind, string mediaResourceId, CancellationToken cancellationToken, string revisionId = null, List<AssemblyBlockSnapshot> snapshots = null, string productionCode = null)
         {
             if (operationId == null) return;
-            await _operationJournal.StartAsync(composition.OwnerOrganization.Id, composition.Id, operationId, kind, cancellationToken);
+            await _operationJournal.StartAsync(organizationId, composition.Id, operationId, kind, cancellationToken);
             composition.AssemblyHistory = composition.AssemblyHistory ?? new List<VideoCompositionOperationReference>();
             composition.AssemblyHistory.Add(new VideoCompositionOperationReference
             {
