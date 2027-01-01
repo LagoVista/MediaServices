@@ -170,13 +170,29 @@ namespace LagoVista.MediaServices.CloudRepos
 
         private static bool PostPresenterType(string entityType) => entityType == "VirtualTeamMember" || entityType == "BusinessCapability";
 
+        private static bool AssociatedCapability(EntityBase member, string capabilityId) =>
+            member != null && !member.IsDraft && member.IsDeleted != true &&
+            JObject.FromObject(member)["BusinessCapabilities"]?.Any(t => (string)t["Id"] == capabilityId) == true;
+
+        private async Task<List<EntityBase>> CapabilityTrexelsAsync(EntityHeader org) =>
+            (await Get<IEntityVideoCatalog>().ListAsync("VirtualTeamMember", org.Id))
+                .Where(m => m.OwnerOrganization?.Id == org.Id && !m.IsDraft && m.IsDeleted != true).ToList();
+
+        private static string BindCapabilityTrexel(EntityVideoAction action, IEnumerable<EntityBase> members)
+        {
+            var matches = members.Where(m => AssociatedCapability(m, action.EntityId)).Select(m => m.Id).Distinct().Take(2).ToArray();
+            if (matches.Length != 1) return "Exactly one active associated Trexel is required for capability media production.";
+            action.TrexelId = matches[0];
+            return null;
+        }
+
         private static string PinCapabilityDeliverable(EntityVideoAction action, EntityVideoCompositionInfo info, bool portrait)
         {
             if (action.EntityType != "BusinessCapability") return null;
             var binding = EntityVideoPlan.CapabilityDeliverable(info, portrait);
             var expected = portrait ? action.ExpectedPortraitDeliverableId : action.ExpectedLandscapeDeliverableId;
-            if (binding?.Composition?.Id == null || String.IsNullOrWhiteSpace(binding.Id))
-                return "Prepare the capability presenter and narration in the existing workbench.";
+            if (!EntityVideoPlan.CapabilityMediaReady(binding) || String.IsNullOrWhiteSpace(binding?.Id))
+                return "Create videos and audio before completing this capability.";
             if (expected != null && binding.Id != expected)
                 return "The selected capability deliverable changed. Refresh and review.";
             if (portrait) action.ExpectedPortraitDeliverableId = binding.Id;
@@ -186,7 +202,14 @@ namespace LagoVista.MediaServices.CloudRepos
 
         public async Task<InvokeResult<EntityVideoRun>> StartAsync(EntityVideoAction action, EntityHeader org, EntityHeader user, CancellationToken ct)
         {
-            if (action.PostPresenterOnly)
+            if (action.PrepareMediaOnly)
+            {
+                if (action.EntityType != "BusinessCapability" || action.Orientation != "both")
+                    return InvokeResult<EntityVideoRun>.FromError("Create videos and audio for both orientations of a Business Capability.");
+                action.PostPresenterOnly = false;
+                action.TemplatesOnly = false;
+            }
+            else if (action.PostPresenterOnly)
             {
                 if (!PostPresenterType(action.EntityType) || (action.Orientation != "landscape" && action.Orientation != "portrait" && action.Orientation != "both"))
                     return InvokeResult<EntityVideoRun>.FromError("Select a Trexel or Business Capability and landscape, portrait or both.");
@@ -196,13 +219,20 @@ namespace LagoVista.MediaServices.CloudRepos
             var source = await manager.GetSourceAsync(action.EntityType, action.EntityId, org, user, ct);
             if (source == null) return InvokeResult<EntityVideoRun>.FromError("Entity not found.");
             await Get<Managers.EntityVideoCompositionManager>().AuthorizeProductionAsync(source, org, user);
-            if (action.PostPresenterOnly)
+            if (action.PostPresenterOnly || action.PrepareMediaOnly)
             {
                 if (source.Entity.IsDraft || source.Entity.IsDeleted == true)
-                    return InvokeResult<EntityVideoRun>.FromError("Only active, non-draft entities can be completed.");
+                    return InvokeResult<EntityVideoRun>.FromError("Only active, non-draft entities can be processed.");
+                if (action.EntityType == "BusinessCapability" && (action.PrepareMediaOnly ||
+                    new[] { false, true }.Any(p => (action.Orientation == "both" || action.Orientation == (p ? "portrait" : "landscape")) &&
+                        EntityVideoPlan.CapabilityDeliverable(source.Source.VideoCompositionInfo, p)?.Composition?.Id == null)))
+                {
+                    var associationError = BindCapabilityTrexel(action, await CapabilityTrexelsAsync(org));
+                    if (associationError != null) return InvokeResult<EntityVideoRun>.FromError(associationError);
+                }
                 foreach (var portrait in new[] { false, true }.Where(p => action.Orientation == "both" || action.Orientation == (p ? "portrait" : "landscape")))
                 {
-                    var error = PinCapabilityDeliverable(action, source.Source.VideoCompositionInfo, portrait);
+                    var error = action.PrepareMediaOnly ? null : PinCapabilityDeliverable(action, source.Source.VideoCompositionInfo, portrait);
                     if (error != null) return InvokeResult<EntityVideoRun>.FromError(error);
                 }
             }
@@ -251,6 +281,8 @@ namespace LagoVista.MediaServices.CloudRepos
                 request.Actions.Any(a => a == null || !PostPresenterType(a.EntityType) ||
                     String.IsNullOrWhiteSpace(a.EntityId) || (a.Orientation != "landscape" && a.Orientation != "portrait" && a.Orientation != "both")) ||
                 request.Actions.Select(a => a.EntityType).Distinct().Count() != 1 ||
+                request.Actions.Select(a => a.PrepareMediaOnly).Distinct().Count() != 1 ||
+                request.Actions.Any(a => a.PrepareMediaOnly && (a.EntityType != "BusinessCapability" || a.Orientation != "both")) ||
                 request.Actions.Select(a => a.EntityId.ToUpperInvariant()).Distinct().Count() != request.Actions.Count)
                 return InvokeResult<EntityVideoBatch>.FromError("Select 1–99 distinct active entities of the same type with a valid orientation.");
 
@@ -260,10 +292,11 @@ namespace LagoVista.MediaServices.CloudRepos
             var saved = await table.GetEntityIfExistsAsync<TableEntity>(org.Id, batchKey, cancellationToken: ct);
             if (saved.HasValue)
                 return InvokeResult<EntityVideoBatch>.Create(JsonConvert.DeserializeObject<EntityVideoBatch>(saved.Value.GetString("Data")));
-            var batch = new EntityVideoBatch { EntityType = request.Actions[0].EntityType, BatchId = batchId, CreatedUtc = DateTimeOffset.UtcNow };
+            var batch = new EntityVideoBatch { EntityType = request.Actions[0].EntityType, PrepareMediaOnly = request.Actions[0].PrepareMediaOnly, BatchId = batchId, CreatedUtc = DateTimeOffset.UtcNow };
             var changes = new List<TableTransactionAction>();
             var manager = Get<IEntityVideoCompositionManager>();
-            var policy = await Get<IEntityVideoTemplatePolicy>().GetAsync(org, user);
+            var policy = batch.PrepareMediaOnly ? null : await Get<IEntityVideoTemplatePolicy>().GetAsync(org, user);
+            List<EntityBase> members = null;
             foreach (var action in request.Actions)
             {
                 var source = await manager.GetSourceAsync(action.EntityType, action.EntityId, org, user, ct);
@@ -271,7 +304,15 @@ namespace LagoVista.MediaServices.CloudRepos
                     return InvokeResult<EntityVideoBatch>.FromError("A selected entity is no longer active. Refresh the inventory.");
                 await Get<Managers.EntityVideoCompositionManager>().AuthorizeProductionAsync(source, org, user);
                 var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
-                foreach (var portrait in new[] { false, true }.Where(p => action.Orientation == "both" || action.Orientation == (p ? "portrait" : "landscape")))
+                if (action.EntityType == "BusinessCapability" && (action.PrepareMediaOnly ||
+                    new[] { false, true }.Any(p => (action.Orientation == "both" || action.Orientation == (p ? "portrait" : "landscape")) &&
+                        EntityVideoPlan.CapabilityDeliverable(info, p)?.Composition?.Id == null)))
+                {
+                    members ??= await CapabilityTrexelsAsync(org);
+                    var associationError = BindCapabilityTrexel(action, members);
+                    if (associationError != null) return InvokeResult<EntityVideoBatch>.FromError(source.Entity.Name + ": " + associationError);
+                }
+                foreach (var portrait in new[] { false, true }.Where(p => !action.PrepareMediaOnly && (action.Orientation == "both" || action.Orientation == (p ? "portrait" : "landscape"))))
                 {
                     var bindingError = PinCapabilityDeliverable(action, info, portrait);
                     if (bindingError != null) return InvokeResult<EntityVideoBatch>.FromError(source.Entity.Name + ": " + bindingError);
@@ -285,7 +326,7 @@ namespace LagoVista.MediaServices.CloudRepos
                         master.Id != expectedId || master.Version != expectedVersion)
                         return InvokeResult<EntityVideoBatch>.FromError("Template changed for " + source.Entity.Name + ". Refresh and review the batch.");
                 }
-                action.PostPresenterOnly = true;
+                action.PostPresenterOnly = !action.PrepareMediaOnly;
                 action.TemplatesOnly = false;
                 action.EntityId = source.Entity.Id;
                 if (action.EntityType == "VirtualTeamMember") action.TrexelId = source.Entity.Id;
@@ -383,8 +424,10 @@ namespace LagoVista.MediaServices.CloudRepos
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     run.FailedStage = run.Stage;
-                    run.RetryRequiresReview = (run.Stage == "Submitting assembly" || run.Stage == "Submitting publication") &&
-                        (!(ex is InvalidOperationException) || ex.Message.StartsWith("Submission interrupted", StringComparison.Ordinal));
+                    run.RetryRequiresReview = ((run.Stage == "Submitting assembly" || run.Stage == "Submitting publication" ||
+                        run.Stage == "Submitting presenter" || run.Action.PrepareMediaOnly) &&
+                        (!(ex is InvalidOperationException) || ex.Message.StartsWith("Submission interrupted", StringComparison.Ordinal))) ||
+                        run.Stage == "Submitting presenter";
                     run.Stage = "Failed";
                     run.Error = ex is InvalidOperationException ? ex.Message : "Check video production logs for run " + run.RunId;
                     Get<ILogger<EntityVideoRuns>>().LogError(ex, "Video run {RunId} failed", run.RunId);
@@ -429,7 +472,7 @@ namespace LagoVista.MediaServices.CloudRepos
             if (capability)
             {
                 var expected = run.Portrait ? a.ExpectedPortraitDeliverableId : a.ExpectedLandscapeDeliverableId;
-                if (binding?.Composition?.Id == null || expected != binding.Id)
+                if (!EntityVideoPlan.CapabilityMediaReady(binding) || expected != binding.Id)
                     throw new InvalidOperationException("The approved capability deliverable changed or is missing. Review the workbench.");
                 run.DeliverableId ??= binding.Id;
                 if (run.DeliverableId != binding.Id)
@@ -439,7 +482,7 @@ namespace LagoVista.MediaServices.CloudRepos
             var c = run.CompositionId == null ? null : await Get<IVideoCompositionManager>().GetVideoCompositionAsync(run.CompositionId, org, user);
             if (run.CompositionId != null && c == null)
                 throw new InvalidOperationException("The bound composition is unavailable.");
-            if (capability && (c?.SourceEntity?.Id != a.EntityId || c.SourceEntityType != a.EntityType ||
+            if (capability && c != null && (c.SourceEntity?.Id != a.EntityId || c.SourceEntityType != a.EntityType ||
                 c.SourceDeliverableId != binding.Id || c.Id != binding.Composition.Id))
                 throw new InvalidOperationException("The composition does not match the approved capability deliverable.");
 
@@ -511,8 +554,8 @@ namespace LagoVista.MediaServices.CloudRepos
             var fallback = false;
             if (plan.Next != EntityVideoStep.Publish && capability)
             {
-                if (!EntityVideoPlan.PreparedCapability(c))
-                    throw new InvalidOperationException("Prepare the capability presenter and slide narration in the existing workbench.");
+                if (c != null ? !EntityVideoPlan.PreparedCapability(c) : !EntityVideoPlan.CapabilityMediaReady(binding))
+                    throw new InvalidOperationException("Create videos and audio before completing this capability.");
                 plan = EntityVideoPlan.EvaluatePostPresenter(url, c, master.Id, master.Version, true, false);
             }
             else if (plan.Next != EntityVideoStep.Publish)
@@ -568,8 +611,18 @@ namespace LagoVista.MediaServices.CloudRepos
                 if (run.BatchId != null) run.CurrentResult().WorkPerformed = true;
                 run.Stage = "Applying template";
                 await checkpoint();
-                run.CompositionId = Require(await Get<Managers.EntityVideoCompositionManager>().ApplyExistingCapabilityTemplateAsync(
-                    a.EntityId, binding.Id, master.Id, org, user, ct)).Id;
+                var capabilityManager = Get<Managers.EntityVideoCompositionManager>();
+                if (c != null)
+                    run.CompositionId = Require(await capabilityManager.ApplyExistingCapabilityTemplateAsync(
+                        a.EntityId, binding.Id, master.Id, org, user, ct)).Id;
+                else
+                {
+                    var trexel = await manager.GetSourceAsync("VirtualTeamMember", a.TrexelId, org, user, ct);
+                    if (!AssociatedCapability(trexel?.Entity, a.EntityId))
+                        throw new InvalidOperationException("The associated Trexel changed. Refresh and review.");
+                    run.CompositionId = Require(await capabilityManager.CreateCapabilityFromPreparedMediaAsync(
+                        CapabilityRequest(a, binding, master.Id), org, user, ct)).Id;
+                }
                 run.Stage = "Composition ready";
                 EntityVideoWake.Notify();
                 return;
@@ -596,8 +649,121 @@ namespace LagoVista.MediaServices.CloudRepos
             EntityVideoWake.Notify();
         }
 
+        private static CreateEntityVideoCompositionRequest CapabilityRequest(EntityVideoAction action, EntityVideoCompositionDeliverable binding, string templateId = null) =>
+            new CreateEntityVideoCompositionRequest {
+                EntityType = action.EntityType, EntityId = action.EntityId, TrexelId = action.TrexelId,
+                DeliverableId = binding.Id, DeliverableKey = binding.Key, DeliverableName = binding.Name,
+                VideoAvatarId = binding.VideoAvatar?.Id, Locale = binding.Locale, CompositionTemplateId = templateId,
+                SourceEntityProperty = "VideoPresentation"
+            };
+
+        private async Task AdvanceCapabilityMedia(EntityVideoRun run, EntityHeader org, EntityHeader user, Func<Task> checkpoint, CancellationToken ct)
+        {
+            var a = run.Action;
+            var manager = Get<IEntityVideoCompositionManager>();
+            var source = await manager.GetSourceAsync(a.EntityType, a.EntityId, org, user, ct);
+            if (source == null || source.Entity.IsDraft || source.Entity.IsDeleted == true)
+                throw new InvalidOperationException("Entity is not active.");
+            var capabilityManager = Get<Managers.EntityVideoCompositionManager>();
+            await capabilityManager.AuthorizeProductionAsync(source, org, user);
+            var trexel = await manager.GetSourceAsync("VirtualTeamMember", a.TrexelId, org, user, ct);
+            if (!AssociatedCapability(trexel?.Entity, a.EntityId))
+                throw new InvalidOperationException("The associated Trexel changed. Refresh and review.");
+            var info = source.Source.VideoCompositionInfo ?? new EntityVideoCompositionInfo();
+            var binding = EntityVideoPlan.CapabilityDeliverable(info, run.Portrait);
+            if (run.DeliverableId != null && binding?.Id != run.DeliverableId && run.Stage != "Submitting presenter")
+                throw new InvalidOperationException("The selected capability deliverable changed. Refresh and review.");
+
+            void Finish(bool work)
+            {
+                if (run.BatchId != null) run.CompleteOrientation(work);
+                if (!run.Portrait)
+                {
+                    run.Portrait = true;
+                    run.DeliverableId = run.ProductionId = null;
+                    run.Stage = "Queued";
+                    EntityVideoWake.Notify();
+                }
+                else run.Stage = "Completed";
+            }
+
+            if (binding?.Composition?.Id != null)
+            {
+                var composition = await Get<IVideoCompositionManager>().GetVideoCompositionAsync(binding.Composition.Id, org, user);
+                if (!EntityVideoPlan.PreparedCapability(composition))
+                    throw new InvalidOperationException("The existing composition is missing presenter or narration media. Review the workbench.");
+                Finish(false);
+                return;
+            }
+            var productions = Get<IVideoProductionManager>();
+            var production = binding?.VideoProduction?.Id == null ? null :
+                await productions.GetVideoProductionAsync(binding.VideoProduction.Id, org, user);
+            if (run.Stage == "Submitting presenter" && (binding?.Id != run.DeliverableId || production == null ||
+                production.Status?.Value == VideoProductionStatus.Draft || production.Status?.Value == VideoProductionStatus.Failed))
+                throw new InvalidOperationException("Submission interrupted. Review the saved presenter before retrying.");
+            if (binding == null)
+            {
+                var member = JObject.FromObject(trexel.Entity);
+                var avatarId = (string)member["VideoAvatar"]?["Id"] ?? trexel.Source.VideoCompositionInfo?.VideoAvatar?.Id;
+                if (String.IsNullOrWhiteSpace(avatarId))
+                    throw new InvalidOperationException("The associated Trexel has no presenter avatar.");
+                var avatar = await Get<IVideoAvatarManager>().GetVideoAvatarAsync(avatarId, org, user);
+                var look = VideoAvatarLookSelection.Resolve(avatar, trexel.Source.VideoCompositionInfo?.VideoAvatarLookId);
+                if (avatar?.Status?.Value != VideoAvatarStatus.Ready || look?.Status?.Value != VideoAvatarStatus.Ready ||
+                    String.IsNullOrWhiteSpace(avatar.GetDefaultVoice()?.VoiceId))
+                    throw new InvalidOperationException("The associated Trexel needs a ready avatar, look and voice.");
+                var landscape = run.Portrait ? EntityVideoPlan.CapabilityDeliverable(info, false) : null;
+                if (run.Portrait && landscape?.VideoProduction?.Id == null)
+                    throw new InvalidOperationException("Prepare the landscape presenter first.");
+                run.DeliverableId = Guid.NewGuid().ToId().Value;
+                run.Stage = "Submitting presenter";
+                if (run.BatchId != null) run.CurrentResult().WorkPerformed = true;
+                await checkpoint();
+                var orientation = run.Portrait ? "portrait" : "landscape";
+                var workspace = Require(await manager.PrepareCapabilityProductionAsync(new PrepareEntityVideoProductionRequest {
+                    EntityType = a.EntityType, EntityId = a.EntityId, TrexelId = a.TrexelId, VideoAvatarId = avatarId,
+                    Orientation = orientation, DeliverableId = run.DeliverableId,
+                    DeliverableKey = "capability-" + orientation + "-" + run.DeliverableId,
+                    DeliverableName = source.Entity.Name + " " + orientation, RunId = run.RunId,
+                    Locale = landscape?.Locale, ReuseLandscapePresenter = run.Portrait, ReusedPresenterDeliverableId = landscape?.Id
+                }, org, user, ct));
+                run.ProductionId = workspace.VideoProduction?.Id;
+                run.Stage = "Waiting for presenter";
+                EntityVideoWake.Notify();
+                return;
+            }
+            run.DeliverableId = binding.Id;
+            run.ProductionId = production?.Id;
+            if (production == null || production.Status?.Value == VideoProductionStatus.Failed ||
+                production.Status?.Value == VideoProductionStatus.Draft)
+                throw new InvalidOperationException("Submission interrupted or presenter failed. Review the existing presenter in the workbench.");
+            if (!EntityVideoPlan.PresenterReady(production.Status?.Value, production.FinalVideoMediaResource?.Id))
+            {
+                run.Stage = "Waiting for presenter";
+                if (production.Status?.Value != VideoProductionStatus.ImportingProviderVideo)
+                    Require(await productions.RefreshVideoProductionStatusAsync(production.Id, org, user));
+                return;
+            }
+            if (binding.NarrationState == "Completed")
+            {
+                Finish(false);
+                return;
+            }
+            run.Stage = "Preparing slide audio";
+            if (run.BatchId != null) run.CurrentResult().WorkPerformed = true;
+            await checkpoint();
+            Require(await capabilityManager.PrepareCapabilityMediaAsync(CapabilityRequest(a, binding), run.RunId,
+                org, user, checkpoint, ct));
+            Finish(true);
+        }
+
         private async Task Advance(EntityVideoRun run, EntityHeader org, EntityHeader user, Func<Task> checkpoint, CancellationToken ct)
         {
+            if (run.Action.PrepareMediaOnly)
+            {
+                await AdvanceCapabilityMedia(run, org, user, checkpoint, ct);
+                return;
+            }
             if (run.Action.PostPresenterOnly)
             {
                 await AdvancePostPresenter(run, org, user, checkpoint, ct);

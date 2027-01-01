@@ -25,6 +25,10 @@ namespace LagoVista.MediaServices.Models
             info?.Deliverables?.LastOrDefault(d => d.Key?.StartsWith(
                 "capability-" + (portrait ? "portrait" : "landscape") + "-", StringComparison.OrdinalIgnoreCase) == true);
 
+        public static bool CapabilityMediaReady(EntityVideoCompositionDeliverable binding) =>
+            binding != null && (binding.Composition?.Id != null ||
+                (binding.VideoProduction?.Id != null && binding.NarrationState == "Completed"));
+
         public static bool PreparedCapability(VideoComposition composition) =>
             composition?.SourceEntityType == "BusinessCapability" &&
             composition.Blocks?.Count(b => b.Role == VideoCompositionBlockRole.Content &&

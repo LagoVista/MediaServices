@@ -290,6 +290,43 @@ namespace LagoVista.MediaServices.MediaTests
         }
 
         [TestMethod]
+        public void CapabilityMediaReadyDoesNotRequireCompositionButRequiresNarration()
+        {
+            var binding = new EntityVideoCompositionDeliverable { VideoProduction = new EntityHeader { Id = "presenter" } };
+            Assert.IsFalse(EntityVideoPlan.CapabilityMediaReady(binding));
+            binding.NarrationState = "Running";
+            Assert.IsFalse(EntityVideoPlan.CapabilityMediaReady(binding));
+            binding.NarrationState = "Completed";
+            Assert.IsTrue(EntityVideoPlan.CapabilityMediaReady(binding));
+            Assert.IsNull(binding.Composition);
+            Assert.AreEqual(EntityVideoStep.ApplyTemplate,
+                EntityVideoPlan.EvaluatePostPresenter(null, null, "template", 1, true, false).Next);
+            binding.VideoProduction = null;
+            Assert.IsFalse(EntityVideoPlan.CapabilityMediaReady(binding));
+            binding.Composition = new EntityHeader { Id = "existing-composition" };
+            Assert.IsTrue(EntityVideoPlan.CapabilityMediaReady(binding));
+        }
+
+        [TestMethod]
+        public void CapabilityMediaBatchRetryPreservesPhaseAndCompletedOrientation()
+        {
+            var run = new EntityVideoRun { BatchId = "batch", RunId = "old", Stage = "Failed", Portrait = true,
+                Action = new EntityVideoAction { EntityType = "BusinessCapability", PrepareMediaOnly = true, Orientation = "both", TrexelId = "trexel" },
+                LandscapeResult = new EntityVideoOrientationResult { Stage = "Completed" }, Error = "Narration failed" };
+            var retry = run.CreateRetry("new");
+            Assert.IsNotNull(retry);
+            Assert.IsTrue(retry.Action.PrepareMediaOnly);
+            Assert.IsFalse(retry.Action.PostPresenterOnly);
+            Assert.AreEqual("trexel", retry.Action.TrexelId);
+            Assert.IsTrue(retry.Portrait);
+            Assert.AreEqual("Completed", retry.LandscapeResult.Stage);
+            run.Error = "Submission interrupted. Review the existing presenter.";
+            Assert.IsNull(run.CreateRetry("new"));
+            var manifest = Newtonsoft.Json.JsonConvert.DeserializeObject<EntityVideoBatch>("{\"entityType\":\"BusinessCapability\"}");
+            Assert.IsFalse(manifest.PrepareMediaOnly);
+        }
+
+        [TestMethod]
         public void UnknownPublicationRequiresReview()
         {
             var c = new VideoComposition { VimeoVideoUrl = "https://vimeo.com/123" };

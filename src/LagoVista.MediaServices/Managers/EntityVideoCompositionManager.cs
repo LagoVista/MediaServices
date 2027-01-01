@@ -460,7 +460,44 @@ namespace LagoVista.MediaServices.Managers
             if (!saved.Successful) throw new InvalidOperationException("Could not save narration progress.");
         }
 
-        private async Task<InvokeResult<VideoComposition>> GenerateCapabilityAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, string run)
+        // Media-only and composition-only paths share the same source and narration matching rules.
+        public async Task<InvokeResult<VideoComposition>> PrepareCapabilityMediaAsync(CreateEntityVideoCompositionRequest request, string run,
+            EntityHeader org, EntityHeader user, Func<Task> checkpoint, CancellationToken ct)
+        {
+            var source = await GetSourceAsync(request.EntityType, request.EntityId, org, user, ct);
+            var item = source?.Source.VideoCompositionInfo?.Deliverables?.FirstOrDefault(d => d.Id == request.DeliverableId);
+            if (item?.VideoProduction == null || item.Composition != null)
+                return InvokeResult<VideoComposition>.FromError("Select a prepared presenter without a composition.");
+            await AuthorizeProductionAsync(source, org, user);
+            if (item.NarrationRunId != run && item.NarrationState == "Running" &&
+                DateTimeOffset.TryParse(item.NarrationUpdatedUtc, out var updated) && updated > DateTimeOffset.UtcNow.AddMinutes(-10))
+                return InvokeResult<VideoComposition>.FromError("Narration already running. Refresh status.");
+            item.NarrationRunId = run;
+            item.NarrationState = "Running";
+            item.NarrationUpdatedUtc = DateTimeOffset.UtcNow.ToString("O");
+            item.NarrationError = null;
+            var patch = await PatchVideoCompositionInfoInternalAsync(request.EntityType, source.Entity, source.Source.VideoCompositionInfo, org, user, ct);
+            if (!patch.Successful) return patch.ToInvokeResult<VideoComposition>();
+            try
+            {
+                var result = await GenerateCapabilityAsync(request, org, user, ct, run, prepareOnly: true, checkpoint: checkpoint);
+                if (!result.Successful)
+                    await RecordNarrationAsync(request, org, user, run, null, result.Errors.FirstOrDefault()?.Message ?? "Narration failed.");
+                return result;
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                await RecordNarrationAsync(request, org, user, run, null, "Narration interrupted. Review the saved production records.");
+                throw;
+            }
+        }
+
+        public Task<InvokeResult<VideoComposition>> CreateCapabilityFromPreparedMediaAsync(CreateEntityVideoCompositionRequest request,
+            EntityHeader org, EntityHeader user, CancellationToken ct) =>
+            GenerateCapabilityAsync(request, org, user, ct, null, reuseOnly: true);
+
+        private async Task<InvokeResult<VideoComposition>> GenerateCapabilityAsync(CreateEntityVideoCompositionRequest request, EntityHeader org, EntityHeader user, CancellationToken cancellationToken, string run,
+            bool prepareOnly = false, bool reuseOnly = false, Func<Task> checkpoint = null)
         {
             if (request == null || String.IsNullOrWhiteSpace(request.DeliverableId) || String.IsNullOrWhiteSpace(request.TrexelId))
                 return InvokeResult<VideoComposition>.FromError("Select a prepared capability presenter deliverable.");
@@ -480,8 +517,10 @@ namespace LagoVista.MediaServices.Managers
             if (deliverable.VideoAvatar?.Id != request.VideoAvatarId ||
                 !String.Equals(deliverable.Locale, request.Locale, StringComparison.OrdinalIgnoreCase))
                 return InvokeResult<VideoComposition>.FromError("The selected avatar or locale changed. Prepare a new independent presenter deliverable.");
-            if (String.IsNullOrWhiteSpace(request.CompositionTemplateId))
+            if (!prepareOnly && String.IsNullOrWhiteSpace(request.CompositionTemplateId))
                 return InvokeResult<VideoComposition>.FromError("Explicitly select a composition template.");
+            if (reuseOnly && deliverable.Composition == null && deliverable.NarrationState != "Completed")
+                return InvokeResult<VideoComposition>.FromError("Create videos and audio before completing the composition.");
             var priorHash = CalculatePreparedContentHash(content, deliverable);
             if (deliverable.Composition == null && !String.Equals(priorHash, deliverable.SourceContentSha256, StringComparison.OrdinalIgnoreCase))
                 return InvokeResult<VideoComposition>.FromError("Saved capability content changed. Prepare a new independent presenter deliverable.");
@@ -503,17 +542,20 @@ namespace LagoVista.MediaServices.Managers
                 presenter.VideoAvatarLookId != look.Id || presenter.VoiceId != voice.VoiceId)
                 return InvokeResult<VideoComposition>.FromError("The selected presenter Look or voice changed. Prepare a new presenter deliverable.");
 
-            var template = await _templateManager.GetVideoCompositionTemplateAsync(request.CompositionTemplateId, org, user);
-            var scenes = await ResolveCapabilityScenesAsync(template, org, user);
-            if (!scenes.Successful)
+            var template = prepareOnly ? null : await _templateManager.GetVideoCompositionTemplateAsync(request.CompositionTemplateId, org, user);
+            var scenes = prepareOnly ? null : await ResolveCapabilityScenesAsync(template, org, user);
+            if (!prepareOnly && !scenes.Successful)
                 return scenes.ToInvokeResult<VideoComposition>();
+            var portrait = prepareOnly ? deliverable.Key?.StartsWith("capability-portrait-", StringComparison.OrdinalIgnoreCase) == true :
+                template.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16;
+            var ratio = portrait ? VideoProductionAspectRatio.Portrait9x16 : VideoProductionAspectRatio.Landscape16x9;
             var reused = deliverable.ReusedPresenterDeliverableId != null;
             if (reused && !source.Source.VideoCompositionInfo.Deliverables.Any(d => d.Id == presenter.SourceDeliverableId &&
                 d.VideoProduction?.Id == deliverable.VideoProduction.Id && d.VideoAvatar?.Id == request.VideoAvatarId))
                 return InvokeResult<VideoComposition>.FromError("The linked landscape presenter is no longer available.");
             if (reused ? (presenter.Settings?.AspectRatio?.Value != VideoProductionAspectRatio.Landscape16x9 ||
-                          template.AspectRatio?.Value != VideoProductionAspectRatio.Portrait9x16)
-                       : presenter.Settings?.AspectRatio?.Value != template.AspectRatio?.Value)
+                          !portrait)
+                       : presenter.Settings?.AspectRatio?.Value != ratio)
                 return InvokeResult<VideoComposition>.FromError("The selected template has a different orientation. Prepare a matching presenter deliverable.");
 
             if (deliverable.Composition != null)
@@ -554,11 +596,12 @@ namespace LagoVista.MediaServices.Managers
                 scripts.Add((content.Slides[index].NarrationScript, $"VideoPresentation[{index}].NarrationScript"));
 
             var audioSources = new HashSet<string> { deliverable.Id };
-            if (template.AspectRatio?.Value == VideoProductionAspectRatio.Portrait9x16)
+            if (portrait || prepareOnly || reuseOnly)
             {
                 foreach (var other in source.Source.VideoCompositionInfo.Deliverables)
                     if (!String.IsNullOrWhiteSpace(other.Id) && other.VideoAvatar?.Id == avatar.Id &&
-                        (other.Id == deliverable.ReusedPresenterDeliverableId || other.Key?.StartsWith("capability-landscape-", StringComparison.Ordinal) == true))
+                        (other.Id == deliverable.ReusedPresenterDeliverableId || other.Key?.StartsWith("capability-landscape-", StringComparison.Ordinal) == true ||
+                            ((prepareOnly || reuseOnly) && other.Key?.StartsWith("capability-portrait-", StringComparison.Ordinal) == true)))
                         audioSources.Add(other.Id);
             }
             var previous = _productions == null ? new List<VideoProduction>() :
@@ -570,16 +613,21 @@ namespace LagoVista.MediaServices.Managers
             foreach (var item in scripts)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (checkpoint != null) await checkpoint();
                 if (run != null) await RecordNarrationAsync(request, org, user, run, audioResources.Count, null);
-                var ready = previous.FirstOrDefault(p => p.SourceEntityProperty == item.SourceProperty &&
-                    p.Script == item.Script && p.VoiceId == voice.VoiceId && p.Locale == locale &&
-                    p.VideoAvatar?.Id == avatar.Id && p.Status?.Value == VideoProductionStatus.PreviewAudioReady &&
+                bool Matches(VideoProduction p) => p.SourceEntityProperty == item.SourceProperty &&
+                    p.Script == item.Script && p.VoiceId == voice.VoiceId && p.Locale == locale && p.VideoAvatar?.Id == avatar.Id;
+                var ready = previous.FirstOrDefault(p => Matches(p) && p.Status?.Value == VideoProductionStatus.PreviewAudioReady &&
                     !String.IsNullOrWhiteSpace(p.PreviewAudioMediaResource?.Id));
                 if (ready != null)
                 {
                     audioResources.Add(ready.PreviewAudioMediaResource);
                     continue;
                 }
+                if (reuseOnly)
+                    return InvokeResult<VideoComposition>.FromError($"Missing saved audio for '{item.SourceProperty}'. Run Create Videos and Audio first.");
+                if (prepareOnly && previous.Any(p => Matches(p) && p.Status?.Value == VideoProductionStatus.GeneratingPreviewAudio))
+                    return InvokeResult<VideoComposition>.FromError($"Submission interrupted for '{item.SourceProperty}'. Review the existing narration production.");
                 var production = new VideoProduction
                 {
                     Id = Guid.NewGuid().ToId(),
@@ -623,6 +671,19 @@ namespace LagoVista.MediaServices.Managers
             }
 
             if (run != null) await RecordNarrationAsync(request, org, user, run, audioResources.Count, null);
+            if (prepareOnly)
+            {
+                var latest = await GetSourceAsync(request.EntityType, request.EntityId, org, user, cancellationToken);
+                var prepared = latest?.Source.VideoCompositionInfo?.Deliverables?.FirstOrDefault(d => d.Id == request.DeliverableId);
+                if (prepared == null || prepared.NarrationRunId != run || prepared.Composition != null)
+                    return InvokeResult<VideoComposition>.FromError("Narration preparation was superseded.");
+                prepared.NarrationState = "Completed";
+                prepared.NarratedSlides = audioResources.Count;
+                prepared.NarrationUpdatedUtc = DateTimeOffset.UtcNow.ToString("O");
+                prepared.NarrationError = null;
+                var saved = await PatchVideoCompositionInfoInternalAsync(request.EntityType, latest.Entity, latest.Source.VideoCompositionInfo, org, user, cancellationToken);
+                return saved.Successful ? InvokeResult<VideoComposition>.Create(null) : saved.ToInvokeResult<VideoComposition>();
+            }
             var blocks = ExpandCapabilityScenes(scenes.Result, content, presenter.FinalVideoMediaResource, presenterMedia.DurationSeconds,
                 audioResources, template.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9, trexel.GetContent());
             foreach (var block in blocks.Where(b => b.Type == VideoCompositionBlockType.Video && b.Role == VideoCompositionBlockRole.Content))

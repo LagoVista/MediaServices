@@ -15,6 +15,7 @@ namespace LagoVista.MediaServices.Models
         public string ConfirmedLookId { get; set; }
         public bool TemplatesOnly { get; set; }
         public bool PostPresenterOnly { get; set; }
+        public bool PrepareMediaOnly { get; set; }
         public string Orientation { get; set; }
         public bool ConfirmTemplateReview { get; set; }
         public string ExpectedLandscapeTemplateId { get; set; }
@@ -71,7 +72,7 @@ namespace LagoVista.MediaServices.Models
 
         // A retry is a new engineering execution, but keeps completed orientations
         // and uses the same approved template versions and post-presenter reconciliation.
-        public bool CanRetry => Stage == "Failed" && !RetryRequiresReview && Action?.PostPresenterOnly == true &&
+        public bool CanRetry => Stage == "Failed" && !RetryRequiresReview && (Action?.PostPresenterOnly == true || Action?.PrepareMediaOnly == true) &&
             !String.IsNullOrWhiteSpace(BatchId) && Error?.StartsWith("Submission interrupted", StringComparison.Ordinal) != true;
 
         public EntityVideoRun CreateRetry(string runId)
@@ -112,6 +113,7 @@ namespace LagoVista.MediaServices.Models
     {
         // Existing manifests without this field are Trexel batches.
         public string EntityType { get; set; } = "VirtualTeamMember";
+        public bool PrepareMediaOnly { get; set; }
         public string BatchId { get; set; }
         public DateTimeOffset CreatedUtc { get; set; }
         public List<EntityVideoBatchItem> Items { get; set; } = new List<EntityVideoBatchItem>();
