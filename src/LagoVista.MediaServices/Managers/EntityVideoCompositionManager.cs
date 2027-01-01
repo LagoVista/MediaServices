@@ -191,7 +191,6 @@ namespace LagoVista.MediaServices.Managers
                 SourceContentSha256 = sourceContentSha256
             };
 
-            TrexelVideoDisclosurePolicy.EnsureEditableSlots(composition);
 
             var addResult = await _compositionManager.AddVideoCompositionAsync(composition, org, user).ConfigureAwait(false);
             if (!addResult.Successful)
@@ -630,7 +629,6 @@ namespace LagoVista.MediaServices.Managers
             {
                 block.PresenterAutoFit ??= true;
                 block.PresenterBottomAnchored ??= true;
-                block.ShowAiGeneratedCharacter ??= true;
             }
             return await CreateCompositionCoreAsync(request, org, user, cancellationToken, blocks, trexel.GetContent());
         }
@@ -996,7 +994,7 @@ namespace LagoVista.MediaServices.Managers
                 info.TemplateVersion = template.Version;
             }
 
-            if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
+            if (TrexelVideoCompositionTemplateRefresh.AppliesTo(composition))
             {
                 if (template == null)
                     return InvokeResult<VideoComposition>.FromError(
@@ -1011,7 +1009,6 @@ namespace LagoVista.MediaServices.Managers
                     composition.IsReady = false;
             }
 
-            TrexelVideoDisclosurePolicy.EnsureEditableSlots(composition);
             composition.LastUpdatedBy = user;
             composition.LastUpdatedDate = UtcTimestamp.Now;
 

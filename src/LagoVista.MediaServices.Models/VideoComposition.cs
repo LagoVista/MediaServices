@@ -517,7 +517,7 @@ namespace LagoVista.MediaServices.Models
                 PublishedTemplateVersion.HasValue && PublishedTemplateVersion.Value == version;
         }
 
-        // Auditable policy version applied to Trexel advertisement render labels.
+        // Legacy render provenance; retained for backwards-compatible stored hashes.
         public string VideoDisclosurePolicyVersion { get; set; }
 
         public EntityHeader SourceVideoAvatar { get; set; }
@@ -992,6 +992,7 @@ namespace LagoVista.MediaServices.Models
         public bool? PresenterAutoFit { get; set; }
         public double? PresenterTargetHeightPercent { get; set; }
         public bool? PresenterBottomAnchored { get; set; }
+        // Legacy render metadata; disclosure is now authored as an ordinary template label.
         public bool? ShowAiGeneratedCharacter { get; set; }
 
         public string ThumbnailUrl { get; set; }

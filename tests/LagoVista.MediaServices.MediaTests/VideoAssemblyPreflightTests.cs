@@ -690,8 +690,6 @@ namespace LagoVista.MediaServices.MediaTests
             local.BackgroundAudioFadeOutSeconds = 0.7;
             local.LoopBackgroundAudio = false;
             local.ShowAiGeneratedCharacter = false;
-            local.CompositionLabels.Add(new VideoCompositionTextLabel
-            { Text = "AI Generated Character", X = 123, Y = 456, FontSize = 42 });
             var template = new VideoCompositionBlock
             {
                 Type = VideoCompositionBlockType.Video,
@@ -701,6 +699,8 @@ namespace LagoVista.MediaServices.MediaTests
                 BackgroundAudioVolume = 0.2,
                 ShowAiGeneratedCharacter = true
             };
+            template.CompositionLabels.Add(new VideoCompositionTextLabel
+            { Text = "AI Generated Character", X = 123, Y = 456, FontSize = 42 });
             var fixture = new Fixture(composition);
             fixture.Templates.Setup(manager => manager.GetVideoCompositionBlockTemplateAsync(TemplateId, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
                 .ReturnsAsync(new VideoCompositionBlockTemplate { Id = TemplateId, Name = "Presenter template", Revision = 7, IsActive = true, AspectRatio = composition.AspectRatio, Block = template });
@@ -723,8 +723,6 @@ namespace LagoVista.MediaServices.MediaTests
                 Assert.AreEqual("Presenter template", snapshots[0].TemplateName);
                 Assert.AreEqual("7", snapshots[0].TemplateRevision);
                 Assert.IsTrue(resolved.Successful);
-                TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
-                TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(copy);
                 var blocks = await (Task<InvokeResult<List<VideoAssemblyBlock>>>)build.Invoke(fixture.Manager, new object[] { copy, Org, User, CancellationToken.None });
                 Assert.IsTrue(blocks.Successful);
                 var worker = blocks.Result.Single();
@@ -750,7 +748,7 @@ namespace LagoVista.MediaServices.MediaTests
             template.BackgroundMediaResource = EntityHeader.Create(templateId, "Template");
             local.BackgroundMediaResource = null;
             local.BackgroundAudioMediaResource = null;
-            local.ShowAiGeneratedCharacter = true; // A manually styled label must not be duplicated.
+            local.ShowAiGeneratedCharacter = true; // Historic flag must not inject another label.
             await Check(templateId, templateAudioId, 0.2);
             template.BackgroundMediaResource = null;
             await Check(defaultId, templateAudioId, 0.2);

@@ -31,29 +31,25 @@ namespace LagoVista.MediaServices.MediaTests
             Assert.AreEqual(0.4, block.PresenterPositionY, 0.001);
         }
 
-        [TestMethod]
-        public void GenericPresenterDisclosureIsStableOptionalAndDoesNotDuplicateTrexelIdentity()
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void RetiresOnlyLegacyGeneratedLabelsAndKeepsAuthoredDisclosure(bool portrait)
         {
             var composition = MakeComposition();
-            composition.SourceEntityType = "BusinessCapability";
-            var presenter = composition.Blocks.Single(b => b.Role == VideoCompositionBlockRole.Content);
-            presenter.Type = VideoCompositionBlockType.Video;
-            presenter.ShowAiGeneratedCharacter = true;
-            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(composition);
-            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(composition);
-            var label = presenter.CompositionLabels.Single(l => l.Id == TrexelVideoDisclosurePolicy.GenericPresenterIdentitySlot);
-            Assert.AreEqual("AI Generated Character", label.Text);
-            Assert.AreEqual(0d, label.DelaySeconds);
-            Assert.IsNull(label.VisibleDurationSeconds);
-            presenter.ShowAiGeneratedCharacter = false;
-            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(composition);
-            Assert.IsFalse(presenter.CompositionLabels.Any(l => l.Id == TrexelVideoDisclosurePolicy.GenericPresenterIdentitySlot));
-            composition.SourceEntityType = "VirtualTeamMember";
-            presenter.ShowAiGeneratedCharacter = true;
-            TrexelVideoDisclosurePolicy.EnsureEditableSlots(composition);
-            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(composition);
-            Assert.IsFalse(presenter.CompositionLabels.Any(l => l.Id == TrexelVideoDisclosurePolicy.GenericPresenterIdentitySlot));
-            Assert.IsNull(TrexelVideoDisclosurePolicy.Validate(composition));
+            var block = composition.Blocks.Single(b => b.Role == VideoCompositionBlockRole.Content);
+            block.ShowAiGeneratedCharacter = true;
+            block.CompositionLabels.Add(new VideoCompositionTextLabel
+            { Id = "A17E0000000000000000000000000002", Text = "AI Virtual Team Member", X = 1760 });
+            block.CompositionLabels.Add(new VideoCompositionTextLabel
+            { Id = "A17E0000000000000000000000000004", Text = "AI Generated Character", X = 1760 });
+            block.CompositionLabels.Add(new VideoCompositionTextLabel
+            { Id = "authored", Text = "AI Virtual Team Member", X = portrait ? 540 : 1760 });
+            TrexelVideoCompositionTemplateRefresh.RemoveLegacyDisclosureLabels(block);
+            TrexelVideoCompositionTemplateRefresh.RemoveLegacyDisclosureLabels(block);
+            var label = block.CompositionLabels.Single();
+            Assert.AreEqual("authored", label.Id);
+            Assert.AreEqual(portrait ? 540 : 1760, label.X);
         }
 
         [TestMethod]
@@ -105,9 +101,9 @@ namespace LagoVista.MediaServices.MediaTests
                 composition.Blocks.Single(x => x.Role == VideoCompositionBlockRole.CallToAction).CompositionLabels.Single(x => x.Text == "Template-owned marketing copy").Text);
             Assert.AreEqual(mediaId, composition.Blocks.Single(x => x.Role == VideoCompositionBlockRole.Content).MediaResource.Id);
             Assert.AreEqual(priorContentId, composition.Blocks.Single(x => x.Role == VideoCompositionBlockRole.Content).Id);
-            Assert.AreEqual("1", composition.VideoDisclosurePolicyVersion);
+            Assert.IsNull(composition.VideoDisclosurePolicyVersion);
             Assert.AreNotEqual(oldHash, composition.CalculateCurrentInputSha256());
-            Assert.IsNull(TrexelVideoDisclosurePolicy.Validate(composition), "AI disclosure must be present on all three refreshed blocks.");
+            Assert.IsFalse(composition.Blocks.SelectMany(b => b.CompositionLabels).Any(l => l.Text == "AI Virtual Team Member"));
         }
 
         [TestMethod]
@@ -128,29 +124,26 @@ namespace LagoVista.MediaServices.MediaTests
             closing = composition.Blocks.Single(x => x.Role == VideoCompositionBlockRole.CallToAction);
             Assert.IsFalse(closing.CompositionLabels.Any(x => x.Text == "Pay for outcomes, not hours worked."));
             Assert.IsFalse(closing.CompositionLabels.Any(x => x.Id == "A17E0000000000000000000000000004"));
-            Assert.IsTrue(closing.CompositionLabels.Any(x =>
-                x.Id == TrexelVideoDisclosurePolicy.ClosingIdentitySlot &&
-                x.Text == TrexelVideoDisclosurePolicy.Identity));
+            Assert.AreEqual(0, closing.CompositionLabels.Count);
         }
 
         [TestMethod]
-        public void PersistedAssemblyDisclosureIsValidEvenWhenTemplateHashesDiffer()
+        public void RefreshReplacesLegacyPortraitDisclosureWithTemplateContent()
         {
-            // A later master-template edit does not invalidate the disclosures
-            // that were materialized into the saved composition during assembly.
             var composition = MakeComposition();
-            TrexelVideoDisclosurePolicy.EnsureEditableSlots(composition);
-            composition.IsReady = true;
-            composition.CurrentInputSha256 = new string('a', 64);
-            composition.OutputInputSha256 = new string('b', 64);
-
-            Assert.IsFalse(composition.IsCurrent);
-            Assert.IsNull(TrexelVideoDisclosurePolicy.Validate(composition));
-
-            // The three AI identity disclosures still must be present.
-            var presenter = composition.Blocks.Single(x => x.Role == VideoCompositionBlockRole.Content);
-            presenter.CompositionLabels.RemoveAll(x => x.Id == TrexelVideoDisclosurePolicy.PresenterIdentitySlot);
-            Assert.IsNotNull(TrexelVideoDisclosurePolicy.Validate(composition));
+            composition.AspectRatio = EntityHeader<VideoProductionAspectRatio>.Create(VideoProductionAspectRatio.Portrait9x16);
+            composition.VideoDisclosurePolicyVersion = "1";
+            var opening = composition.Blocks.Single(b => b.Role == VideoCompositionBlockRole.Intro);
+            opening.CompositionLabels.Add(new VideoCompositionTextLabel
+            { Id = "A17E0000000000000000000000000001", Text = "AI Virtual Team Member", X = 1760 });
+            var template = MakeTemplate();
+            template.Blocks[0].CompositionLabels.Add(new VideoCompositionTextLabel
+            { Id = "authored", Text = "AI Virtual Team Member", X = 540, Y = 100 });
+            Assert.IsNull(TrexelVideoCompositionTemplateRefresh.Apply(composition, template));
+            Assert.IsNull(composition.VideoDisclosurePolicyVersion);
+            var label = composition.Blocks[0].CompositionLabels.Single(l => l.Text == "AI Virtual Team Member");
+            Assert.AreEqual("authored", label.Id);
+            Assert.AreEqual(540, label.X);
         }
 
         [TestMethod]
@@ -400,7 +393,7 @@ namespace LagoVista.MediaServices.MediaTests
                 x.Id == TrexelVideoCompositionTemplateRefresh.SupportingGraphicOverlaySlot));
             Assert.AreEqual("A17E0000000000000000000000000700", composition.OutputMediaResource.Id);
             Assert.AreEqual("A17E0000000000000000000000000701", composition.PublishedVideoMediaResource.Id);
-            Assert.IsNull(TrexelVideoDisclosurePolicy.Validate(composition));
+            Assert.IsNull(composition.VideoDisclosurePolicyVersion);
         }
 
         [TestMethod]

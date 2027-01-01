@@ -183,7 +183,6 @@ namespace LagoVista.MediaServices.Managers
                 {
                     block.PresenterAutoFit ??= true;
                     block.PresenterBottomAnchored ??= true;
-                    block.ShowAiGeneratedCharacter ??= true;
                 }
                 if ((isAi || block.PresenterAutoFit == true) && media.DurationSeconds > 0)
                     block.DurationSeconds = media.DurationSeconds.Value;

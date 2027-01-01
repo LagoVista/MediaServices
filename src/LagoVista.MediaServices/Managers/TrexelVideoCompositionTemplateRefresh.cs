@@ -16,6 +16,34 @@ namespace LagoVista.MediaServices.Managers
     {
         // Stable semantic slot: a Trexel-specific image overlaid mid-presenter.
         // It belongs to the composition, not the master scene template.
+        public static bool AppliesTo(VideoComposition composition) =>
+            String.Equals(composition?.SourceEntityType, "VirtualTeamMember", StringComparison.OrdinalIgnoreCase);
+
+        // Retire only the old code-owned slots when a composition is newly assembled
+        // or refreshed. Ordinary authored labels and completed publications are untouched.
+        public static void RemoveLegacyDisclosureLabels(VideoCompositionBlock block)
+        {
+            block?.CompositionLabels?.RemoveAll(label =>
+                String.Equals(label?.Id, "A17E0000000000000000000000000001", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(label?.Id, "A17E0000000000000000000000000002", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(label?.Id, "A17E0000000000000000000000000003", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(label?.Id, "A17E0000000000000000000000000004", StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Top-level template labels overlay the referenced scene by stable ID.
+        public static void MergeAuthoredLabels(VideoCompositionBlock resolved, VideoCompositionBlock stored)
+        {
+            if (resolved == null || stored?.CompositionLabels == null) return;
+            resolved.CompositionLabels ??= new List<VideoCompositionTextLabel>();
+            foreach (var label in stored.CompositionLabels)
+            {
+                if (label == null) continue;
+                resolved.CompositionLabels.RemoveAll(item =>
+                    String.Equals(item?.Id, label.Id, StringComparison.OrdinalIgnoreCase));
+                resolved.CompositionLabels.Add(label);
+            }
+        }
+
         public const string SupportingGraphicOverlaySlot = "A17E0000000000000000000000000201";
 
         /// <summary>
@@ -65,15 +93,6 @@ namespace LagoVista.MediaServices.Managers
                 target.LoopBackgroundAudio = existing.LoopBackgroundAudio;
             }
             if (existing.ShowAiGeneratedCharacter.HasValue) target.ShowAiGeneratedCharacter = existing.ShowAiGeneratedCharacter;
-            // A manually positioned disclosure is authored content, not the automatic slot.
-            var disclosure = existing.CompositionLabels?.FirstOrDefault(TrexelVideoDisclosurePolicy.IsCustomPresenterDisclosure);
-            if (disclosure != null)
-            {
-                target.CompositionLabels = target.CompositionLabels ?? new List<VideoCompositionTextLabel>();
-                target.CompositionLabels.RemoveAll(label => TrexelVideoDisclosurePolicy.IsCustomPresenterDisclosure(label) ||
-                    String.Equals(label?.Id, disclosure.Id, StringComparison.OrdinalIgnoreCase));
-                target.CompositionLabels.Add(JsonConvert.DeserializeObject<VideoCompositionTextLabel>(JsonConvert.SerializeObject(disclosure)));
-            }
             target.OverlayImages = target.OverlayImages ?? new List<VideoCompositionBlockImage>();
             foreach (var image in existing.OverlayImages ?? new List<VideoCompositionBlockImage>())
             {
@@ -101,7 +120,7 @@ namespace LagoVista.MediaServices.Managers
                 return "The Trexel video composition is required.";
             if (template == null)
                 return "The selected video composition template is missing.";
-            if (!TrexelVideoDisclosurePolicy.AppliesTo(composition))
+            if (!AppliesTo(composition))
                 return "Only Trexel compositions support changing their source master template.";
 
             var previousSource = composition.SourceCompositionTemplate;
@@ -115,7 +134,7 @@ namespace LagoVista.MediaServices.Managers
 
         public static string Apply(VideoComposition composition, VideoCompositionTemplate template)
         {
-            if (!TrexelVideoDisclosurePolicy.AppliesTo(composition))
+            if (!AppliesTo(composition))
                 return null;
 
             if (template == null || !template.IsActive)
@@ -157,7 +176,8 @@ namespace LagoVista.MediaServices.Managers
                 composition.OutputMediaLibrary = template.OutputMediaLibrary;
 
             composition.SourceCompositionTemplateVersion = template.Version;
-            TrexelVideoDisclosurePolicy.EnsureEditableSlots(composition);
+            composition.VideoDisclosurePolicyVersion = null;
+            foreach (var block in composition.Blocks) RemoveLegacyDisclosureLabels(block);
             return null;
         }
     }

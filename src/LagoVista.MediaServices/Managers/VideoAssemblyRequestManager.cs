@@ -182,7 +182,7 @@ namespace LagoVista.MediaServices.Managers
             // Linked layout comes entirely from the resolved block.
             effectiveComposition.CollectTemplateFields();
 
-            if (TrexelVideoDisclosurePolicy.AppliesTo(effectiveComposition) &&
+            if (TrexelVideoCompositionTemplateRefresh.AppliesTo(effectiveComposition) &&
                 effectiveComposition.Blocks.Any(b => b.Role == VideoCompositionBlockRole.Content && !b.PresenterAutoFit.HasValue))
             {
                 // Both the master composition and referenced block templates have
@@ -232,10 +232,9 @@ namespace LagoVista.MediaServices.Managers
                 }
             }
 
-            TrexelVideoDisclosurePolicy.EnsurePresenterDisclosure(effectiveComposition);
-            var disclosureError = TrexelVideoDisclosurePolicy.Validate(effectiveComposition);
-            if (!String.IsNullOrWhiteSpace(disclosureError))
-                return InvokeResult<VideoAssemblyPreparationResult>.FromError(disclosureError);
+            foreach (var block in effectiveComposition.Blocks)
+                TrexelVideoCompositionTemplateRefresh.RemoveLegacyDisclosureLabels(block);
+            effectiveComposition.VideoDisclosurePolicyVersion = null;
 
             _adminLogger.Trace($"{this.Tag()} [ASSEMBLY BLOCK RESOLUTION STARTED] CompositionId={composition.Id}, BlockCount={composition.Blocks.Count}");
             var blocksResult = await CreateAssemblyBlocksAsync(effectiveComposition, org, user, cancellationToken);
@@ -333,7 +332,7 @@ namespace LagoVista.MediaServices.Managers
                 block.LoopBackgroundAudio = original.LoopBackgroundAudio;
             }
 
-            if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
+            if (TrexelVideoCompositionTemplateRefresh.AppliesTo(composition))
             {
                 // Store the effective master layout too, so the composition editor and
                 // assembly output describe the same current scenes and placeholders.
@@ -367,6 +366,8 @@ namespace LagoVista.MediaServices.Managers
                 composition.IsReady = effectiveComposition.IsReady;
             }
             if (refreshedSlides) composition.Blocks = effectiveComposition.Blocks;
+            foreach (var block in composition.Blocks) TrexelVideoCompositionTemplateRefresh.RemoveLegacyDisclosureLabels(block);
+            composition.VideoDisclosurePolicyVersion = null;
             composition.TemplateValues = effectiveComposition.TemplateValues;
             composition.TemplateFields = effectiveComposition.TemplateFields;
             composition.CurrentInputSha256 = effectiveInputHash;
@@ -687,14 +688,6 @@ namespace LagoVista.MediaServices.Managers
                 composition.Status?.Value != VideoCompositionStatus.Cancelled &&
                 composition.Status?.Value != VideoCompositionStatus.Completed) return InvokeResult<VideoAssemblyPreparationResult>.FromError("The video composition must be completed before it can be published to Vimeo.");
             if (composition.OutputMediaResource == null || String.IsNullOrWhiteSpace(composition.OutputMediaResource.Id)) return InvokeResult<VideoAssemblyPreparationResult>.FromError("The video composition does not have an object storage output media resource.");
-
-            // Publish the completed composition, not a speculative refresh of the master.
-            // Assembly already materializes the effective blocks into this record.
-            // Keep the real AI disclosure requirement, but do not gate publication on
-            // a hash comparison against a template that can change independently.
-            var disclosureError = TrexelVideoDisclosurePolicy.Validate(composition);
-            if (!String.IsNullOrWhiteSpace(disclosureError))
-                return InvokeResult<VideoAssemblyPreparationResult>.FromError(disclosureError);
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -1043,7 +1036,7 @@ namespace LagoVista.MediaServices.Managers
 
         private async Task<InvokeResult> RefreshTrexelTemplateAsync(VideoComposition composition, EntityHeader org, EntityHeader user)
         {
-            if (!TrexelVideoDisclosurePolicy.AppliesTo(composition))
+            if (!TrexelVideoCompositionTemplateRefresh.AppliesTo(composition))
                 return InvokeResult.Success;
 
             if (String.IsNullOrWhiteSpace(composition.SourceCompositionTemplate?.Id))
@@ -1130,8 +1123,8 @@ namespace LagoVista.MediaServices.Managers
                     resolved.BackgroundMediaResource = template.Block.BackgroundMediaResource;
                 }
 
-                if (TrexelVideoDisclosurePolicy.AppliesTo(composition))
-                    TrexelVideoDisclosurePolicy.MergeEditableSlots(resolved, block);
+                if (TrexelVideoCompositionTemplateRefresh.AppliesTo(composition))
+                    TrexelVideoCompositionTemplateRefresh.MergeAuthoredLabels(resolved, block);
 
                 resolvedBlocks.Add(resolved);
             }

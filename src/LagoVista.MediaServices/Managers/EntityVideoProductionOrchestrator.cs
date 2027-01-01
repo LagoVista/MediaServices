@@ -440,7 +440,6 @@ namespace LagoVista.MediaServices.Managers
                 contentBlock.DurationSeconds = presenterMediaResource.DurationSeconds.Value;
             contentBlock.PresenterAutoFit ??= true;
             contentBlock.PresenterBottomAnchored ??= true;
-            contentBlock.ShowAiGeneratedCharacter ??= true;
             if (contentBlock.PresenterAutoFit == true)
                 TrexelPresenterLayout.FitAutomaticPresenter(contentBlock, presenterMediaResource.Width.Value, presenterMediaResource.Height.Value,
                     composition.AspectRatio?.Value ?? VideoProductionAspectRatio.Landscape16x9);
